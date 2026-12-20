@@ -34,7 +34,7 @@ class MarketEngine(private val store: StateStore) {
         const val CONFIRM_OPEN = true   // 与桌面 MARKET_CONFIRM_OPEN=1 默认一致
 
         /** 单指数原始状态（purple, yellow, noYellow, close） */
-        data class Quartet(val purple: Boolean, val yellow: Boolean, val noYellow: Boolean, val close: Double)
+        data class Quartet(val purple: Boolean, val yellow: Boolean, val noYellow: Boolean, val close: Double, val prevClose: Double? = null)
     }
 
     /** 一轮采集结果 */
@@ -85,6 +85,7 @@ class MarketEngine(private val store: StateStore) {
                 TdxFormula.b(s.res.yellow, idx),
                 TdxFormula.b(s.res.noYellow, idx),
                 s.res.close[idx],
+                prevDayClose(s.res.time, s.res.close, idx),
             )
             histories[code] = colorHistory(s.res, idx)
         }
@@ -214,6 +215,21 @@ class MarketEngine(private val store: StateStore) {
         return (votes >= threshold) to votes
     }
 
+    /** 上一交易日最后一根已完成 bar 的收盘价（昨收，点数着色用）。
+     *  times 升序、元素形如 'YYYY-MM-DD HH:MM:SS'；向前找首个日期 < 当前 bar 日期者。
+     *  不足两天返回 null，显示层降级为白色。 */
+    private fun prevDayClose(times: List<String>, closes: DoubleArray, idx: Int): Double? {
+        if (idx <= 0 || idx >= times.size) return null
+        val curDay = times[idx].take(10)
+        for (j in idx - 1 downTo 0) {
+            if (times[j].take(10) < curDay) {
+                val v = closes[j]
+                return if (v.isFinite()) v else null
+            }
+        }
+        return null
+    }
+
     private fun indexAtOrBefore(times: List<String>, target: String): Int? {
         var idx: Int? = null
         for (i in times.indices) {
@@ -249,7 +265,7 @@ class MarketEngine(private val store: StateStore) {
             else -> "neutral"
         }
         val indices = INDICES.map { (code, name) ->
-            val q = rawStates[code] ?: Quartet(false, false, true, Double.NaN)
+            val q = rawStates[code] ?: Quartet(false, false, true, Double.NaN, null)
             var hist = (histories[code] ?: emptyList()).takeLast(HISTORY_BARS).toMutableList()
             if (hist.isEmpty()) hist.add(BlockCell(q.purple, q.yellow))
             // 防御性对齐：末格必须等于顶层状态
@@ -258,6 +274,7 @@ class MarketEngine(private val store: StateStore) {
                 code = code, name = name,
                 purple = q.purple, yellow = q.yellow, noYellow = q.noYellow,
                 close = if (q.close.isFinite()) q.close else null,
+                prevClose = q.prevClose?.takeIf { it.isFinite() },
                 history = hist,
             )
         }

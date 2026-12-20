@@ -23,6 +23,7 @@ data class IndexState(
     val yellow: Boolean,
     val noYellow: Boolean,
     val close: Double?,
+    val prevClose: Double? = null,              // 上一交易日收盘价（昨收，点数着色用）
     val history: List<BlockCell> = emptyList(),  // 12 格，最早 -> 最新
 )
 

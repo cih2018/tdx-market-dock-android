@@ -123,8 +123,16 @@ class DockView @JvmOverloads constructor(
                 else -> "无信号"
             }
             text(canvas, label, 312f, y0 + 24f, 14f, C_FG, bold = true)
-            val close = item?.close?.let { String.format("%.2f", it) } ?: "--"
-            textRight(canvas, close, 470f, y0 + 24f, 14f, C_FG)
+            val closeVal = item?.close
+            val close = closeVal?.let { String.format("%.2f", it) } ?: "--"
+            // A股惯例：涨红跌绿平白；昨收缺失或平盘用中性色
+            val closeColor = when {
+                closeVal == null || item?.prevClose == null -> C_FG
+                closeVal - item.prevClose!! > 0.005 -> C_BULL
+                closeVal - item.prevClose!! < -0.005 -> C_BEAR
+                else -> C_FG
+            }
+            textRight(canvas, close, 470f, y0 + 24f, 14f, closeColor)
             // 分隔线
             fill(canvas, 8f, y0 + rowH - 2f, 472f, y0 + rowH - 1f, C_BORDER)
         }
