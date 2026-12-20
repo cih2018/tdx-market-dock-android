@@ -33,7 +33,7 @@
         <com.tdx.marketdock.DockView
             android:id="@+id/dockView"
             android:layout_width="match_parent"
-            android:layout_height="340dp"
+            android:layout_height="wrap_content"
             android:background="#1C2028" />
 
         <TextView

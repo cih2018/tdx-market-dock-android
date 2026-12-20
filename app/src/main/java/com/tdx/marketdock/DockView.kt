@@ -9,6 +9,7 @@ import android.util.AttributeSet
 import android.view.View
 import com.tdx.marketdock.engine.MarketEngine
 import com.tdx.marketdock.model.Snapshot
+import kotlin.math.min
 
 /**
  * 自绘面板 —— 与桌面 market_dock.py 画布同构（480×350 设计坐标 → 等比缩放）。
@@ -52,12 +53,26 @@ class DockView @JvmOverloads constructor(
         invalidate()
     }
 
+    // 等比自适应：宽按父容器，高按 480:350 设计比自动算，避免非等比拉伸变形
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        if (w <= 0) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            return
+        }
+        val h = (w * DH / DW).toInt()
+        setMeasuredDimension(w, h)
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val sx = width / DW
-        val sy = height / DH
+        // 统一缩放 + 居中：设计坐标等比映射到实际画布，不留形变
+        val scale = min(width / DW, height / DH)
+        val dx = (width - DW * scale) / 2f
+        val dy = (height - DH * scale) / 2f
         canvas.save()
-        canvas.scale(sx, sy)
+        canvas.translate(dx, dy)
+        canvas.scale(scale, scale)
 
         // 背景
         fill(canvas, 0f, 0f, DW, DH, C_BG)
