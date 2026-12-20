@@ -122,7 +122,7 @@ class DockView @JvmOverloads constructor(
                 item?.yellow == true -> "黄"
                 else -> "无信号"
             }
-            text(canvas, label, 276f, y0 + 24f, 14f, C_FG, bold = true)
+            text(canvas, label, 312f, y0 + 24f, 14f, C_FG, bold = true)
             val close = item?.close?.let { String.format("%.2f", it) } ?: "--"
             textRight(canvas, close, 470f, y0 + 24f, 14f, C_FG)
             // 分隔线
