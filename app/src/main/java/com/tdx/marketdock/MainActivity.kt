@@ -18,6 +18,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -28,6 +31,7 @@ class MainActivity : AppCompatActivity(), CoroutineScope by MainScope() {
     private lateinit var btnToggle: Button
     private lateinit var store: StateStore
     private lateinit var engine: MarketEngine
+    private var refreshJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,9 +49,6 @@ class MainActivity : AppCompatActivity(), CoroutineScope by MainScope() {
         btnToggle.setOnClickListener {
             if (store.monitorEnabled) stopMonitor() else startMonitor()
         }
-
-        // 手动刷新一次（不依赖服务，立即看画面）
-        findViewById<Button>(R.id.btnRefresh).setOnClickListener { manualRefresh() }
     }
 
     private fun requestNotificationsIfNeeded() {
@@ -78,11 +79,22 @@ class MainActivity : AppCompatActivity(), CoroutineScope by MainScope() {
         btnToggle.text = if (store.monitorEnabled) "停止监测" else "启动监测"
     }
 
-    private fun manualRefresh() {
+    // 前台自动刷新：App 在前台时每 60 秒拉取一轮并渲染面板。
+    // 后台监测（MarketService）独立负责通知栏与声音预警，二者互不依赖。
+    private suspend fun refreshOnceSuspend() {
         tvInfo.text = "正在拉取四指数 15m K 线…"
-        launch {
-            val result = withContext(Dispatchers.IO) { engine.collectOnce() }
-            render(result)
+        val result = withContext(Dispatchers.IO) { engine.collectOnce() }
+        render(result)
+    }
+
+    // 先取消旧循环再启动，避免 onStart 重复调用时叠加多个刷新协程。
+    private fun startAutoRefresh() {
+        refreshJob?.cancel()
+        refreshJob = launch {
+            while (isActive) {
+                refreshOnceSuspend()
+                delay(60_000L)
+            }
         }
     }
 
@@ -98,6 +110,16 @@ class MainActivity : AppCompatActivity(), CoroutineScope by MainScope() {
             "卖 ${snap?.votes?.sell ?: 0}/${snap?.votes?.total ?: 4} · " +
             "结论 ${when (snap?.conclusion) { "bullish" -> "看多"; "bearish" -> "看空"; else -> "中性" }}"
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        startAutoRefresh()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        refreshJob?.cancel()
     }
 
     override fun onDestroy() {
