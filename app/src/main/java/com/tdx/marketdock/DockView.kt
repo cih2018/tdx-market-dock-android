@@ -116,13 +116,11 @@ class DockView @JvmOverloads constructor(
                 fill(canvas, bx, by, bx + blockW, by + blockH, color)
                 border(canvas, bx, by, bx + blockW, by + blockH, C_BORDER)
             }
-            // 标签（紫优先）+ 收盘价
-            val label = when {
-                item?.purple == true -> "紫"
-                item?.yellow == true -> "黄"
-                else -> "无信号"
+            // 信号标签：紫优先；无信号时不画文字（色块带全灰已表达该状态）
+            if (item?.purple == true || item?.yellow == true) {
+                val label = if (item.purple == true) "紫" else "黄"
+                text(canvas, label, 312f, y0 + 24f, 14f, C_FG, bold = true)
             }
-            text(canvas, label, 312f, y0 + 24f, 14f, C_FG, bold = true)
             val closeVal = item?.close
             val close = closeVal?.let { String.format("%.2f", it) } ?: "--"
             // A股惯例：涨红跌绿平白；昨收缺失或平盘用中性色
@@ -138,8 +136,13 @@ class DockView @JvmOverloads constructor(
                 if (kotlin.math.abs(v) < 0.005) "0.00%"
                 else String.format("%+.2f%%", v)
             } else ""
-            val display = close + (if (pct.isNotEmpty()) "  $pct" else "")
-            textRight(canvas, display, 470f, y0 + 24f, 14f, closeColor)
+            // 数值与涨幅拆开右对齐画：涨幅贴右缘 470，数值退到 404，留出约 20px 间距
+            if (pct.isNotEmpty()) {
+                textRight(canvas, pct, 470f, y0 + 24f, 14f, closeColor)
+                textRight(canvas, close, 404f, y0 + 24f, 14f, closeColor)
+            } else {
+                textRight(canvas, close, 470f, y0 + 24f, 14f, closeColor)
+            }
             // 分隔线
             fill(canvas, 8f, y0 + rowH - 2f, 472f, y0 + rowH - 1f, C_BORDER)
         }
