@@ -132,7 +132,14 @@ class DockView @JvmOverloads constructor(
                 closeVal - item.prevClose!! < -0.005 -> C_BEAR
                 else -> C_FG
             }
-            textRight(canvas, close, 470f, y0 + 24f, 14f, closeColor)
+            // 涨幅百分比：与点数同色，拼在点数后（昨收缺失/为0则不显示）
+            val pct = if (closeVal != null && item?.prevClose != null && item.prevClose != 0.0) {
+                val v = (closeVal - item.prevClose) / item.prevClose * 100.0
+                if (kotlin.math.abs(v) < 0.005) "0.00%"
+                else String.format("%+.2f%%", v)
+            } else ""
+            val display = close + (if (pct.isNotEmpty()) "  $pct" else "")
+            textRight(canvas, display, 470f, y0 + 24f, 14f, closeColor)
             // 分隔线
             fill(canvas, 8f, y0 + rowH - 2f, 472f, y0 + rowH - 1f, C_BORDER)
         }
