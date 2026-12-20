@@ -1,0 +1,108 @@
+package com.tdx.marketdock.service
+
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.IBinder
+import com.tdx.marketdock.engine.MarketEngine
+import com.tdx.marketdock.engine.StateStore
+import com.tdx.marketdock.notify.AlertNotifier
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * 前台常驻轮询服务：周期性采集 + 预警。
+ * 与桌面采集器 MARKET_POLL_SEC=60 对齐；切后台不被杀（前台通知常驻）。
+ */
+class MarketService : Service() {
+    private lateinit var store: StateStore
+    private lateinit var engine: MarketEngine
+    private lateinit var notifier: AlertNotifier
+    private val scope = CoroutineScope(Dispatchers.IO + Job())
+    private var pollJob: Job? = null
+    private val POLL_SEC = 60L
+
+    companion object {
+        const val ACTION_STOP = "com.tdx.marketdock.STOP"
+        fun start(context: Context) {
+            val i = Intent(context, MarketService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(i)
+            } else {
+                context.startService(i)
+            }
+        }
+        fun stop(context: Context) {
+            context.stopService(Intent(context, MarketService::class.java))
+        }
+    }
+
+    private val stopReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action == ACTION_STOP) stopSelf()
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        store = StateStore(this)
+        engine = MarketEngine(store)
+        notifier = AlertNotifier(this)
+        registerReceiver(stopReceiver, IntentFilter(ACTION_STOP))
+        startForeground(AlertNotifier.NOTIFY_ID_STATUS, notifier.buildStatusNotification("正在初始化…"))
+        startPolling()
+    }
+
+    private fun startPolling() {
+        pollJob?.cancel()
+        pollJob = scope.launch {
+            while (isActive) {
+                val result = engine.collectOnce()
+                val text = result.snapshot?.let { snap ->
+                    val c = when (snap.conclusion) {
+                        "bullish" -> "看多"; "bearish" -> "看空"; else -> "中性"
+                    }
+                    "$c ${snap.votes.buy}/${snap.votes.sell} · ${snap.barTime.takeLast(8)}"
+                } ?: (result.error ?: "等待数据")
+                notifier.notifyStatusOnly(text)
+
+                if (result.newAlert != null) {
+                    val snap = result.snapshot
+                    notifier.notifyAlert(
+                        kind = result.newAlert!!,
+                        barTime = snap?.barTime ?: "",
+                        votes = snap?.let { "${it.votes.buy}/${it.votes.total}" } ?: "",
+                    )
+                }
+                delay(POLL_SEC * 1000L)
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        pollJob?.cancel()
+        scope.cancel()
+        try { unregisterReceiver(stopReceiver) } catch (_: Exception) {}
+        super.onDestroy()
+    }
+}
+
+/** 开机自启：BOOT_COMPLETED / 应用升级后恢复监测（仅在用户此前开启时） */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val store = StateStore(context)
+        if (store.monitorEnabled) MarketService.start(context)
+    }
+}

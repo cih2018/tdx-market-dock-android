@@ -1,0 +1,80 @@
+package com.tdx.marketdock.model
+
+/**
+ * 数据模型 —— 与桌面独立版快照契约逐字对齐（架构 2.2.4）。
+ * 用 Gson 序列化到 SharedPreferences，字段名保持不变以便与桌面快照互认。
+ */
+
+/** 一根 15m K 线（新浪返回） */
+data class Bar(
+    val day: String,      // "2026-12-18 15:00:00"（bar 结束时间）
+    val open: Double,
+    val high: Double,
+    val low: Double,
+    val close: Double,
+    val volume: Double = 0.0,
+)
+
+/** 单个指数的展示状态 */
+data class IndexState(
+    val code: String,
+    val name: String,
+    val purple: Boolean,
+    val yellow: Boolean,
+    val noYellow: Boolean,
+    val close: Double?,
+    val history: List<BlockCell> = emptyList(),  // 12 格，最早 -> 最新
+)
+
+/** 色块历史一格 */
+data class BlockCell(
+    val purple: Boolean,
+    val yellow: Boolean,
+)
+
+/** 票数 */
+data class Votes(
+    val buy: Int,
+    val sell: Int,
+    val total: Int,
+    val threshold: Int,
+)
+
+/** 完整快照（与桌面 market_snapshot.json 同构） */
+data class Snapshot(
+    val type: String = "market_snapshot",
+    val barTime: String = "",
+    val period: Int = 15,
+    val signalMode: String = "purple",
+    val bearMode: String = "state",
+    val conclusion: String = "neutral",   // bullish / bearish / neutral
+    val active: String? = null,           // 防抖后已确认段方向
+    val votes: Votes = Votes(0, 0, 4, 4),
+    val indices: List<IndexState> = emptyList(),
+    val ts: Long = 0L,
+    // 开盘确认字段（与桌面一致）
+    val confirmOpen: Boolean = true,
+    val confirmed: Boolean = true,
+    val pending: PendingSignal? = null,
+)
+
+/** 挂起信号（下一根开盘价确认） */
+data class PendingSignal(
+    val signal: String,              // bullish / bearish
+    val bar: String,                 // 信号 bar
+    val closes: Map<String, Double>, // 信号 bar 四指数收盘价
+    val rounds: Int = 0,
+)
+
+/** 持久化状态机（重启不丢） */
+data class CollectState(
+    val lastBar: String? = null,
+    val active: String? = null,
+    val signal: String? = null,
+    val missStreak: Int = 0,
+    val pending: PendingSignal? = null,
+    val lastSnapshot: Snapshot? = null,
+    val failStreak: Int = 0,
+)
+
+/** 预先声明 Gson 需要的无参构造兼容（Kotlin data class 默认参数已覆盖） */
