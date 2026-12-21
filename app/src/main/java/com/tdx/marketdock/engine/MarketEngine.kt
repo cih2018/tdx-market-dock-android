@@ -282,6 +282,10 @@ class MarketEngine(private val store: StateStore) {
      * j==0 视为触发（兼容旧行为，与看多 j==0 处理一致）。与看多用同一个上升沿机制：
      * 既让最新格正确标绿（sellRaw 黄柱消失是渐进的，四指数永远凑不到同根 4/4），
      * 也避免开头大段"无信号空白"被误染绿。与当前 bar 共振判定/防抖的口径解耦。
+     *
+     * 方向交替门控（用户 2026-12-21 14:56）：lastMarkedDirection 记录最近一次
+     * 已染色方向；同方向重复上升沿不再染色（看多维持紫、看空维持空白），只有
+     * 相反方向的上升沿才重新标色。与桌面/NAS 四端一致。
      */
     private fun annotateHistorySignals(
         series: Map<String, TdxFormula.ComputeResult>,
@@ -309,6 +313,8 @@ class MarketEngine(private val store: StateStore) {
             buyVotes[j] = b
             sellVotes[j] = s
         }
+        // 方向交替门控：同方向只首次触发染色，直到相反方向触发才重新允许。
+        var lastMarkedDirection: String? = null
         for (j in 0 until m) {
             val buy = buyVotes[j]
             val sell = sellVotes[j]
@@ -317,10 +323,11 @@ class MarketEngine(private val store: StateStore) {
             val buyEdge = buy >= threshold && (j == 0 || buyVotes[j - 1] < threshold)
             val sellEdge = sell >= threshold && (j == 0 || sellVotes[j - 1] < threshold)
             val sig = when {
-                buyEdge -> "bullish"
-                sellEdge -> "bearish"
+                buyEdge && lastMarkedDirection != "bullish" -> "bullish"
+                sellEdge && lastMarkedDirection != "bearish" -> "bearish"
                 else -> null
             }
+            if (sig != null) lastMarkedDirection = sig
             for ((code, _name) in INDICES) {
                 val hist = histories[code] ?: continue
                 if (j < hist.size) hist[j] = hist[j].copy(signal = sig)
