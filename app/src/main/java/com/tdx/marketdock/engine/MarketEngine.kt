@@ -273,12 +273,15 @@ class MarketEngine(private val store: StateStore) {
      * 看多=共振全票上升沿（用户 2026-12-21 口径）：本根买(purple)票>=threshold 且
      * 前一根买票<threshold 才 bullish(红)；前一根已达标（持续全紫）本根不标红、
      * signal 为 null，渲染自然落到紫色；窗口起点 j==0 视为触发（兼容旧行为）。
-     * 否则卖票>=threshold 看空。signal 是 bar 历史属性，
-     * 随窗口滚动保持颜色，与轮询/确认/提示去重解耦。
+     * signal 是 bar 历史属性，随窗口滚动保持颜色，与轮询/确认/提示去重解耦。
      *
-     * 【看空口径=边沿事件】"黄柱消失=看空"是触发那一刻，触发后回归无信号空白。
-     * 卖票用 sellRaw（黄柱刚消失边沿），而非 noYellow（无黄柱持续状态，会把大段
-     * 空白期染绿）。与当前 bar 共振判定/防抖的 sell 口径解耦。
+     * 【看空口径=noYellow 共振全票上升沿，与看多完全对称】用户 2026-12-21 确认：
+     * 卖票用 noYellow（无黄柱状态，与桌面 sell_key=no_yellow 对齐），判定"共振全票
+     * 上升沿"——本根 noYellow 票数>=threshold 且前一根票数<threshold 才 bearish(绿)；
+     * 持续全无黄（前根已达标）不重复标绿，signal=null，渲染维持原色；窗口起点
+     * j==0 视为触发（兼容旧行为，与看多 j==0 处理一致）。与看多用同一个上升沿机制：
+     * 既让最新格正确标绿（sellRaw 黄柱消失是渐进的，四指数永远凑不到同根 4/4），
+     * 也避免开头大段"无信号空白"被误染绿。与当前 bar 共振判定/防抖的口径解耦。
      */
     private fun annotateHistorySignals(
         series: Map<String, TdxFormula.ComputeResult>,
@@ -289,34 +292,33 @@ class MarketEngine(private val store: StateStore) {
     ) {
         val m = histories.values.map { it.size }.minOrNull() ?: 0
         if (m <= 0) return
-        // 预扫每根 bar 的四指数买票数，用于"共振全票上升沿"判定
+        // 预扫每根 bar 的四指数买票数/卖票数，用于"共振全票上升沿"判定
         val buyVotes = IntArray(m)
+        val sellVotes = IntArray(m)
         for (j in 0 until m) {
             var b = 0
-            for ((code, _name) in INDICES) {
-                val res = series[code] ?: continue
-                val start = max(0, (commonIdxByCode[code] ?: 0) - n + 1)
-                val i = start + j
-                if (i in res.time.indices && TdxFormula.b(res.purple, i)) b += 1
-            }
-            buyVotes[j] = b
-        }
-        for (j in 0 until m) {
-            val buy = buyVotes[j]
-            var sell = 0
+            var s = 0
             for ((code, _name) in INDICES) {
                 val res = series[code] ?: continue
                 val start = max(0, (commonIdxByCode[code] ?: 0) - n + 1)
                 val i = start + j
                 if (i < 0 || i >= res.time.size) continue
-                if (TdxFormula.b(res.sellRaw, i)) sell += 1
+                if (TdxFormula.b(res.purple, i)) b += 1
+                if (TdxFormula.b(res.noYellow, i)) s += 1   // noYellow = no_yellow（看空状态口径）
             }
-            // 看多=共振全票上升沿：本根达阈值且前一根未达才标红；
-            // 持续全紫(前一根已达标)不重复标红，维持紫色（用户 2026-12-21 口径）
+            buyVotes[j] = b
+            sellVotes[j] = s
+        }
+        for (j in 0 until m) {
+            val buy = buyVotes[j]
+            val sell = sellVotes[j]
+            // 看多=共振全票上升沿；看空=noYellow 共振全票上升沿（与看多对称，用户 2026-12-21 口径）
+            // 本根达阈值且前一根未达才标色；前根已达标（持续状态）不重复标，维持原色
             val buyEdge = buy >= threshold && (j == 0 || buyVotes[j - 1] < threshold)
+            val sellEdge = sell >= threshold && (j == 0 || sellVotes[j - 1] < threshold)
             val sig = when {
                 buyEdge -> "bullish"
-                sell >= threshold -> "bearish"
+                sellEdge -> "bearish"
                 else -> null
             }
             for ((code, _name) in INDICES) {
