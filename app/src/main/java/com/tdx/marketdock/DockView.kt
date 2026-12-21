@@ -144,7 +144,8 @@ class DockView @JvmOverloads constructor(
                 else String.format("%+.2f%%", v)
             } else ""
             // 数值与涨幅统一右对齐到 470：点数在前、涨幅在后，整段避开色块带末端。
-            val priceText = if (pct.isNotEmpty()) "$close $pct" else close
+            // v24：股价与涨幅之间留固定间距，避免两者挤在一起（与自选股行同一口径）。
+            val priceText = if (pct.isNotEmpty()) "$close      $pct" else close
             textRight(canvas, priceText, 470f, y0 + 24f, 14f, closeColor)
             // 分隔线
             fill(canvas, 8f, y0 + rowH - 2f, 472f, y0 + rowH - 1f, C_BORDER)

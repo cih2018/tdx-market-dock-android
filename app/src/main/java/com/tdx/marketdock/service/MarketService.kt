@@ -9,6 +9,9 @@ import android.os.Build
 import android.os.IBinder
 import com.tdx.marketdock.engine.MarketEngine
 import com.tdx.marketdock.engine.StateStore
+import com.tdx.marketdock.engine.WatchlistCache
+import com.tdx.marketdock.engine.WatchlistEngine
+import com.tdx.marketdock.engine.WatchlistStore
 import com.tdx.marketdock.notify.AlertNotifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +30,10 @@ class MarketService : Service() {
     private lateinit var store: StateStore
     private lateinit var engine: MarketEngine
     private lateinit var notifier: AlertNotifier
+    // v24：自选股也由常驻服务采集，与四指数同一 15s 节奏，切后台/息屏仍实时更新。
+    private lateinit var watchStore: WatchlistStore
+    private lateinit var watchEngine: WatchlistEngine
+    private lateinit var watchCache: WatchlistCache
     private val scope = CoroutineScope(Dispatchers.IO + Job())
     private var pollJob: Job? = null
     private val POLL_SEC = 15L
@@ -57,6 +64,9 @@ class MarketService : Service() {
         store = StateStore(this)
         engine = MarketEngine(store)
         notifier = AlertNotifier(this)
+        watchStore = WatchlistStore(this)
+        watchEngine = WatchlistEngine()
+        watchCache = WatchlistCache(this)
         registerReceiver(stopReceiver, IntentFilter(ACTION_STOP))
         startForeground(AlertNotifier.NOTIFY_ID_STATUS, notifier.buildStatusNotification("正在初始化…"))
         startPolling()
@@ -74,6 +84,18 @@ class MarketService : Service() {
                     "$c ${snap.votes.buy}/${snap.votes.sell} · ${snap.barTime.takeLast(8)}"
                 } ?: (result.error ?: "等待数据")
                 notifier.notifyStatusOnly(text)
+
+                // v24：自选股与四指数同一 15s 节奏采集落盘。只读展示、不写 MarketEngine
+                // 状态机、不触发预警；单只失败由 WatchlistEngine 降级为带 error 的占位项。
+                // 全程 try/catch 兜底，任何异常都不影响四指数预警链路。
+                try {
+                    val codes = watchStore.codes
+                    if (codes.isNotEmpty()) {
+                        watchCache.items = watchEngine.collect(codes)
+                    }
+                } catch (_: Exception) {
+                    // 保留上一轮缓存，下一轮重试
+                }
 
                 if (result.newAlert != null) {
                     val snap = result.snapshot

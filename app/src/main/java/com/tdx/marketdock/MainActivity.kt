@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import com.tdx.marketdock.engine.MarketEngine
 import com.tdx.marketdock.engine.StateStore
 import com.tdx.marketdock.engine.MarketEngine.CollectResult
+import com.tdx.marketdock.engine.WatchlistCache
 import com.tdx.marketdock.engine.WatchlistEngine
 import com.tdx.marketdock.engine.WatchlistStore
 import com.tdx.marketdock.model.WatchItem
@@ -38,6 +39,7 @@ class MainActivity : AppCompatActivity(), CoroutineScope by MainScope() {
     private lateinit var engine: MarketEngine
     private lateinit var watchStore: WatchlistStore
     private lateinit var watchEngine: WatchlistEngine
+    private lateinit var watchCache: WatchlistCache
     private var refreshJob: Job? = null
     private var watchItems: List<WatchItem> = emptyList()
 
@@ -48,6 +50,7 @@ class MainActivity : AppCompatActivity(), CoroutineScope by MainScope() {
         engine = MarketEngine(store)
         watchStore = WatchlistStore(this)
         watchEngine = WatchlistEngine()
+        watchCache = WatchlistCache(this)
 
         dockView = findViewById(R.id.dockView)
         watchlistView = findViewById(R.id.watchlistView)
@@ -142,13 +145,28 @@ class MainActivity : AppCompatActivity(), CoroutineScope by MainScope() {
     private suspend fun refreshOnceSuspend() {
         val snap = withContext(Dispatchers.IO) { engine.peekSnapshot() }
         render(CollectResult(snap, null, if (snap == null) "等待监测服务写入数据" else null))
-        refreshWatchlist()
+        // v24：自选股刷新单独兜底，任何一次取数异常都不能终止 15s 刷新循环导致指标永久冻结。
+        try {
+            refreshWatchlist()
+        } catch (_: Exception) {
+            // 保留上一次渲染结果，下一轮重试
+        }
     }
 
-    // 自选股独立取数：只读展示，不写 MarketEngine 状态机、不触发预警。
+    // 自选股只读展示，不写 MarketEngine 状态机、不触发预警。
+    // v24：优先读常驻服务每 15s 落盘的最新缓存（切后台/息屏也持续更新，不再冻结）；
+    // 缓存缺失/过期/代码列表变化（刚增删）时前台兜底直采一次，保证即时可见。
     private suspend fun refreshWatchlist() {
         val codes = watchStore.codes
-        val list = withContext(Dispatchers.IO) { watchEngine.collect(codes) }
+        val cached = withContext(Dispatchers.IO) { watchCache.items }
+        val cacheMatchesCodes = cached.isNotEmpty() && cached.map { it.code } == codes
+        val list = if (watchCache.isFresh() && cacheMatchesCodes) {
+            cached
+        } else {
+            val fetched = withContext(Dispatchers.IO) { watchEngine.collect(codes) }
+            withContext(Dispatchers.IO) { watchCache.items = fetched }
+            fetched
+        }
         watchItems = list
         val failed = list.count { it.error != null }
         watchlistView.update(list, if (failed > 0) "$failed 只取数失败" else "15m")

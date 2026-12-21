@@ -123,7 +123,8 @@ class WatchlistView @JvmOverloads constructor(
                     if (kotlin.math.abs(v) < 0.005) "0.00%"
                     else String.format("%+.2f%%", v)
                 } else ""
-                val priceText = if (pct.isNotEmpty()) "$close $pct" else close
+                // v24：股价与涨幅之间留固定间距，避免两者挤在一起（原仅一个半角空格）。
+                val priceText = if (pct.isNotEmpty()) "$close      $pct" else close
                 textRight(canvas, priceText, 465f, topY, 14f, closeColor)
             }
             // 下行：16 格色块，整行铺开，不与名称/价格争同一列
