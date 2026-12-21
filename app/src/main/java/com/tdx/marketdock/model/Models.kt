@@ -45,6 +45,22 @@ data class LastSignal(
     val bar: String,    // "YYYY-MM-DD HH:MM:SS"
 )
 
+/** 自选股展示项：与指数行同构的指标（16 格色块 + 实时价/涨跌幅） */
+data class WatchItem(
+    val code: String,
+    val name: String,
+    val purple: Boolean = false,
+    val yellow: Boolean = false,
+    val noYellow: Boolean = false,
+    val close: Double? = null,
+    val prevClose: Double? = null,
+    val liveClose: Double? = null,
+    val livePrevClose: Double? = null,
+    val history: List<BlockCell> = emptyList(),
+    val barTime: String = "",
+    val error: String? = null,
+)
+
 /** 票数 */
 data class Votes(
     val buy: Int,

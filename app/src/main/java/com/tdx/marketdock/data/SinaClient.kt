@@ -15,6 +15,7 @@ data class LiveQuote(
     val open: Double?,
     val date: String,
     val time: String,
+    val name: String = "",   // 字段 0：股票名称（自选股显示用，指数可为空）
 )
 
 /**
@@ -75,7 +76,8 @@ object SinaClient {
                     } catch (_: Exception) { null }
                     val cur = num(3) ?: num(1) ?: continue
                     out[code] = LiveQuote(cur, num(2), num(1),
-                        f.getOrNull(30) ?: "", f.getOrNull(31) ?: "")
+                        f.getOrNull(30) ?: "", f.getOrNull(31) ?: "",
+                        f.getOrNull(0)?.trim() ?: "")
                 }
                 return@withContext out
             }

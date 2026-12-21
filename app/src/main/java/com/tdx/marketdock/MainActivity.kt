@@ -5,14 +5,17 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.widget.Button
-import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.tdx.marketdock.engine.MarketEngine
 import com.tdx.marketdock.engine.StateStore
 import com.tdx.marketdock.engine.MarketEngine.CollectResult
+import com.tdx.marketdock.engine.WatchlistEngine
+import com.tdx.marketdock.engine.WatchlistStore
+import com.tdx.marketdock.model.WatchItem
 import com.tdx.marketdock.service.MarketService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
@@ -27,21 +30,30 @@ import kotlinx.coroutines.withContext
 class MainActivity : AppCompatActivity(), CoroutineScope by MainScope() {
 
     private lateinit var dockView: DockView
-    private lateinit var tvInfo: TextView
+    private lateinit var watchlistView: WatchlistView
     private lateinit var btnToggle: Button
+    private lateinit var btnAddWatch: Button
+    private lateinit var btnDelWatch: Button
     private lateinit var store: StateStore
     private lateinit var engine: MarketEngine
+    private lateinit var watchStore: WatchlistStore
+    private lateinit var watchEngine: WatchlistEngine
     private var refreshJob: Job? = null
+    private var watchItems: List<WatchItem> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         store = StateStore(this)
         engine = MarketEngine(store)
+        watchStore = WatchlistStore(this)
+        watchEngine = WatchlistEngine()
 
         dockView = findViewById(R.id.dockView)
-        tvInfo = findViewById(R.id.tvInfo)
+        watchlistView = findViewById(R.id.watchlistView)
         btnToggle = findViewById(R.id.btnToggle)
+        btnAddWatch = findViewById(R.id.btnAddWatch)
+        btnDelWatch = findViewById(R.id.btnDelWatch)
 
         requestNotificationsIfNeeded()
         updateButtonLabel()
@@ -49,6 +61,8 @@ class MainActivity : AppCompatActivity(), CoroutineScope by MainScope() {
         btnToggle.setOnClickListener {
             if (store.monitorEnabled) stopMonitor() else startMonitor()
         }
+        btnAddWatch.setOnClickListener { showAddWatchDialog() }
+        btnDelWatch.setOnClickListener { showDelWatchDialog() }
     }
 
     private fun requestNotificationsIfNeeded() {
@@ -79,6 +93,48 @@ class MainActivity : AppCompatActivity(), CoroutineScope by MainScope() {
         btnToggle.text = if (store.monitorEnabled) "停止监测" else "启动监测"
     }
 
+    // 自选股增删：只改持久化列表，下一次刷新循环自动重新取数渲染。
+    private fun showAddWatchDialog() {
+        val input = android.widget.EditText(this).apply {
+            hint = "股票代码，如 600519 或 sh600519"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("添加自选股")
+            .setMessage("输入沪深股票代码，指标与四指数一致（15m 紫/黄柱 + 16 格）")
+            .setView(input)
+            .setPositiveButton("添加") { _, _ ->
+                val (ok, msg) = watchStore.add(input.text?.toString() ?: "")
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                if (ok) launch { refreshWatchlist() }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showDelWatchDialog() {
+        val codes = watchStore.codes
+        if (codes.isEmpty()) {
+            Toast.makeText(this, "当前没有自选股", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = codes.map { code ->
+            val it = watchItems.firstOrNull { it.code == code }
+            val name = it?.name?.takeIf { n -> n.isNotBlank() && n != code } ?: code
+            "$name  ($code)"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("删除自选股")
+            .setItems(labels) { _, which ->
+                val (ok, msg) = watchStore.remove(codes[which])
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                if (ok) launch { refreshWatchlist() }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     // 前台自动刷新：只读后台服务落盘的最新快照并渲染面板，绝不调用 collectOnce。
     // 关键：前台与后台不能各自推进状态机——否则谁先跑到方向反转就会消费掉 lastAlerted，
     // 后台服务随后因 active==lastAlerted 判定为"已提示过"，导致通知栏与声音完全不触发。
@@ -86,6 +142,16 @@ class MainActivity : AppCompatActivity(), CoroutineScope by MainScope() {
     private suspend fun refreshOnceSuspend() {
         val snap = withContext(Dispatchers.IO) { engine.peekSnapshot() }
         render(CollectResult(snap, null, if (snap == null) "等待监测服务写入数据" else null))
+        refreshWatchlist()
+    }
+
+    // 自选股独立取数：只读展示，不写 MarketEngine 状态机、不触发预警。
+    private suspend fun refreshWatchlist() {
+        val codes = watchStore.codes
+        val list = withContext(Dispatchers.IO) { watchEngine.collect(codes) }
+        watchItems = list
+        val failed = list.count { it.error != null }
+        watchlistView.update(list, if (failed > 0) "$failed 只取数失败" else "15m")
     }
 
     // 先取消旧循环再启动，避免 onStart 重复调用时叠加多个刷新协程。
@@ -104,13 +170,6 @@ class MainActivity : AppCompatActivity(), CoroutineScope by MainScope() {
         val status = if (result.error != null) "数据异常：${result.error}"
                      else "共同 bar ${snap?.barTime?.takeLast(8) ?: "--"} · ${snap?.period ?: 15}m"
         dockView.update(snap, status, result.newAlert)
-        tvInfo.text = if (result.error != null) {
-            "取数失败：${result.error}"
-        } else {
-            "买 ${snap?.votes?.buy ?: 0}/${snap?.votes?.total ?: 4} · " +
-            "卖 ${snap?.votes?.sell ?: 0}/${snap?.votes?.total ?: 4} · " +
-            "结论 ${when (snap?.conclusion) { "bullish" -> "看多"; "bearish" -> "看空"; else -> "中性" }}"
-        }
     }
 
     override fun onStart() {

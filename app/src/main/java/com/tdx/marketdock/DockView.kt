@@ -196,8 +196,8 @@ class DockView @JvmOverloads constructor(
         val mode = "${snapshot?.signalMode ?: "purple"}/${snapshot?.bearMode ?: "state"}/15m"
         textRight(canvas, mode, 465f, cy0 + 20f, 12f, C_MUTED)
 
-        // 合规文案
-        text(canvas, "仅为技术信号提示，不构成投资建议 · 行情可能延迟", 10f, DH - 8f, 12f, C_MUTED)
+        // 图二两行（底部合规文案 + 票数结论行）已按用户要求剔除，
+        // 原位置改为下方的自选股窗口；合规声明保留在页面最底部提示文字中。
 
         canvas.restore()
     }
