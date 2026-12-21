@@ -70,12 +70,14 @@ class WatchlistView @JvmOverloads constructor(
         canvas.save()
         canvas.scale(scale, scale)
 
-        fill(canvas, 0f, 0f, DW, designHeight(), C_PANEL)
-        text(canvas, "自选股", 10f, 20f, 15f, C_FG, bold = true)
-        textRight(canvas, "${items.size} 只 · ${statusText}", 470f, 20f, 13f, C_MUTED)
+        // v22 面板左右边界与 DockView 结论框对齐：结论框 x=8..472，本面板不再铺满 0..480。
+        fill(canvas, 8f, 0f, 472f, designHeight(), C_PANEL)
+        border(canvas, 8f, 0f, 472f, designHeight(), C_BORDER)
+        text(canvas, "自选股", 16f, 20f, 15f, C_FG, bold = true)
+        textRight(canvas, "${items.size} 只 · ${statusText}", 465f, 20f, 13f, C_MUTED)
 
         if (items.isEmpty()) {
-            text(canvas, "暂无自选股，点下方「+ 添加」加入", 10f, HEAD + 24f, 14f, C_MUTED)
+            text(canvas, "暂无自选股，点下方「+ 添加」加入", 16f, HEAD + 24f, 14f, C_MUTED)
             canvas.restore()
             return
         }
@@ -84,7 +86,7 @@ class WatchlistView @JvmOverloads constructor(
         // 字号与 DockView 四指数行一致（名称 15f、价格 14f），不再压缩到 13/14f。
         val blockW = 10f
         val blockGap = 1f
-        val blockX0 = 10f
+        val blockX0 = 16f
         val blockYOffset = 27f
         val blockH = 10f
         for (i in items.indices) {
@@ -93,14 +95,14 @@ class WatchlistView @JvmOverloads constructor(
             val topY = y0 + 19f
             // 上行左：股票名称（实时行情中文名，代码兜底）+ 6 位代码
             val name = if (item.name.isNotBlank() && item.name != item.code) item.name else item.code
-            text(canvas, name, 10f, topY, 15f, C_FG)
+            text(canvas, name, 16f, topY, 15f, C_FG)
             if (name != item.code) {
                 val codeLabel = item.code.removePrefix("sh").removePrefix("sz").removePrefix("bj")
-                text(canvas, codeLabel, 10f + measure(name, 15f) + 8f, topY, 13f, C_MUTED)
+                text(canvas, codeLabel, 16f + measure(name, 15f) + 8f, topY, 13f, C_MUTED)
             }
             // 上行右：实时价与涨跌幅（复用指数行口径：涨红跌绿平白）
             if (item.error != null) {
-                textRight(canvas, "取数失败", 470f, topY, 14f, C_MUTED)
+                textRight(canvas, "取数失败", 465f, topY, 14f, C_MUTED)
             } else {
                 val dispClose = item.liveClose ?: item.close
                 val dispPrev = item.livePrevClose ?: item.prevClose
@@ -117,7 +119,7 @@ class WatchlistView @JvmOverloads constructor(
                     else String.format("%+.2f%%", v)
                 } else ""
                 val priceText = if (pct.isNotEmpty()) "$close $pct" else close
-                textRight(canvas, priceText, 470f, topY, 14f, closeColor)
+                textRight(canvas, priceText, 465f, topY, 14f, closeColor)
             }
             // 下行：16 格色块，整行铺开，不与名称/价格争同一列
             val history = item.history
@@ -140,14 +142,21 @@ class WatchlistView @JvmOverloads constructor(
             }
             fill(canvas, 8f, y0 + ROW_H - 2f, 472f, y0 + ROW_H - 1f, C_BORDER)
         }
-        // 左侧强调条：与状态条同一视觉语言
-        fill(canvas, 0f, 0f, 3f, designHeight(), C_ACCENT)
+        // 左侧强调条：贴齐面板左边界（8f），与状态条同一视觉语言
+        fill(canvas, 8f, 0f, 11f, designHeight(), C_ACCENT)
         canvas.restore()
     }
 
     private fun fill(c: Canvas, l: Float, t: Float, r: Float, b: Float, color: Int) {
         paint.style = Paint.Style.FILL
         paint.color = color
+        c.drawRect(RectF(l, t, r, b), paint)
+    }
+
+    private fun border(c: Canvas, l: Float, t: Float, r: Float, b: Float, color: Int) {
+        paint.style = Paint.Style.STROKE
+        paint.color = color
+        paint.strokeWidth = 1f
         c.drawRect(RectF(l, t, r, b), paint)
     }
 

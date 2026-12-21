@@ -26,9 +26,10 @@ class DockView @JvmOverloads constructor(
     private var flashKind: String? = null   // 触发闪烁方向
     private var flashOn = false
 
-    // 设计坐标（与桌面一致）
+    // 设计坐标：宽与桌面一致；高从 350f 收到 288f —— 结论框底 284f + 4f，
+    // 与「指数末行→结论框」的 5f 间距同量级，消除 v20 删图二后残留的 66f 空白。
     private val DW = 480f
-    private val DH = 350f
+    private val DH = 288f
 
     // 深色 token（theme.json dark）
     private val C_BG = Color.parseColor("#12151B")
