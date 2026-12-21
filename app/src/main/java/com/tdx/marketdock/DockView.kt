@@ -121,18 +121,21 @@ class DockView @JvmOverloads constructor(
                 val label = if (item.purple == true) "紫" else "黄"
                 text(canvas, label, 312f, y0 + 24f, 14f, C_FG, bold = true)
             }
-            val closeVal = item?.close
+            // 实时价优先：开盘后点数/涨跌幅取当前价；信号/色块/结论仍取已完成 bar
+            val dispClose = item?.liveClose ?: item?.close
+            val dispPrev = item?.livePrevClose ?: item?.prevClose
+            val closeVal = dispClose
             val close = closeVal?.let { String.format("%.2f", it) } ?: "--"
             // A股惯例：涨红跌绿平白；昨收缺失或平盘用中性色
             val closeColor = when {
-                closeVal == null || item?.prevClose == null -> C_FG
-                closeVal - item.prevClose!! > 0.005 -> C_BULL
-                closeVal - item.prevClose!! < -0.005 -> C_BEAR
+                closeVal == null || dispPrev == null -> C_FG
+                closeVal - dispPrev > 0.005 -> C_BULL
+                closeVal - dispPrev < -0.005 -> C_BEAR
                 else -> C_FG
             }
             // 涨幅百分比：与点数同色，拼在点数后（昨收缺失/为0则不显示）
-            val pct = if (closeVal != null && item?.prevClose != null && item.prevClose != 0.0) {
-                val v = (closeVal - item.prevClose) / item.prevClose * 100.0
+            val pct = if (closeVal != null && dispPrev != null && dispPrev != 0.0) {
+                val v = (closeVal - dispPrev) / dispPrev * 100.0
                 if (kotlin.math.abs(v) < 0.005) "0.00%"
                 else String.format("%+.2f%%", v)
             } else ""

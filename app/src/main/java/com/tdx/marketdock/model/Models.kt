@@ -22,8 +22,10 @@ data class IndexState(
     val purple: Boolean,
     val yellow: Boolean,
     val noYellow: Boolean,
-    val close: Double?,
+    val close: Double?,                          // 信号 bar 收盘价（算法/回测口径）
     val prevClose: Double? = null,              // 上一交易日收盘价（昨收，点数着色用）
+    val liveClose: Double? = null,              // 实时行情当前价（仅显示点数/涨跌幅）
+    val livePrevClose: Double? = null,          // 实时行情昨收（仅显示涨跌幅着色）
     val history: List<BlockCell> = emptyList(),  // 12 格，最早 -> 最新
 )
 

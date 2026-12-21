@@ -8,6 +8,15 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
+/** 实时行情（只用于显示点数/涨跌幅，不参与 15m 信号判定） */
+data class LiveQuote(
+    val close: Double,
+    val prevClose: Double?,
+    val open: Double?,
+    val date: String,
+    val time: String,
+)
+
 /**
  * 新浪公开 15m K 线取数 —— 与桌面 market_collector.fetch_bars 同源同参。
  * 主源纯 JSON，备用 JSONP；失败按指数退避重试。
@@ -38,6 +47,41 @@ object SinaClient {
             }
         }
         throw lastError ?: RuntimeException("$code 取数失败")
+    }
+
+    /** 新浪实时行情：字段 0名称 1今开 2昨收 3当前价 4最高 5最低 ... 30日期 31时间。
+     *  失败返回空 map，显示层自动回退到已完成 bar 的 close/prev_close。 */
+    suspend fun fetchRealtime(codes: List<String>): Map<String, LiveQuote> = withContext(Dispatchers.IO) {
+        if (codes.isEmpty()) return@withContext emptyMap()
+        val req = Request.Builder()
+            .url("https://hq.sinajs.cn/list=" + codes.joinToString(","))
+            .header("User-Agent", "Mozilla/5.0")
+            .header("Referer", "https://finance.sina.com.cn/")
+            .build()
+        try {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext emptyMap()
+                val bytes = resp.body?.bytes() ?: return@withContext emptyMap()
+                val txt = String(bytes, Charsets.GBK)
+                val out = mutableMapOf<String, LiveQuote>()
+                val re = Regex("""hq_str_([a-z]{2}\d{6})="([^"]*)"""")
+                for (m in re.findAll(txt)) {
+                    val code = m.groupValues[1]
+                    val f = m.groupValues[2].split(",")
+                    if (f.size < 6) continue
+                    fun num(i: Int): Double? = try {
+                        val v = f[i].toDouble()
+                        if (v > 0 && v.isFinite()) v else null
+                    } catch (_: Exception) { null }
+                    val cur = num(3) ?: num(1) ?: continue
+                    out[code] = LiveQuote(cur, num(2), num(1),
+                        f.getOrNull(30) ?: "", f.getOrNull(31) ?: "")
+                }
+                return@withContext out
+            }
+        } catch (_: Exception) {
+            return@withContext emptyMap()
+        }
     }
 
     private fun fetchSource(url: String, code: String, period: Int, jsonp: Boolean): List<Bar> {

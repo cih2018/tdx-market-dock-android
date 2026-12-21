@@ -34,7 +34,11 @@ class MarketEngine(private val store: StateStore) {
         const val CONFIRM_OPEN = true   // 与桌面 MARKET_CONFIRM_OPEN=1 默认一致
 
         /** 单指数原始状态（purple, yellow, noYellow, close） */
-        data class Quartet(val purple: Boolean, val yellow: Boolean, val noYellow: Boolean, val close: Double, val prevClose: Double? = null)
+        data class Quartet(
+            val purple: Boolean, val yellow: Boolean, val noYellow: Boolean,
+            val close: Double, val prevClose: Double? = null,
+            val liveClose: Double? = null, val livePrevClose: Double? = null,
+        )
     }
 
     /** 一轮采集结果 */
@@ -48,6 +52,9 @@ class MarketEngine(private val store: StateStore) {
         val state = store.load()
         var lastBar = state.lastBar
         val threshold = min(INDICES.size, max(1, MIN_VOTES))
+
+        // 实时行情只供显示层；取数失败静默降级，不影响 15m 信号判定
+        val liveQuotes = SinaClient.fetchRealtime(INDICES.keys.toList())
 
         // 1) 逐指数取数 + 全历史 compute（不截断）
         data class Series(val res: TdxFormula.ComputeResult, val raw: List<Bar>)
@@ -86,6 +93,8 @@ class MarketEngine(private val store: StateStore) {
                 TdxFormula.b(s.res.noYellow, idx),
                 s.res.close[idx],
                 prevDayClose(s.res.time, s.res.close, idx),
+                liveQuotes[code]?.close,
+                liveQuotes[code]?.prevClose,
             )
             histories[code] = colorHistory(s.res, idx)
         }
@@ -275,6 +284,8 @@ class MarketEngine(private val store: StateStore) {
                 purple = q.purple, yellow = q.yellow, noYellow = q.noYellow,
                 close = if (q.close.isFinite()) q.close else null,
                 prevClose = q.prevClose?.takeIf { it.isFinite() },
+                liveClose = q.liveClose?.takeIf { it.isFinite() },
+                livePrevClose = q.livePrevClose?.takeIf { it.isFinite() },
                 history = hist,
             )
         }
