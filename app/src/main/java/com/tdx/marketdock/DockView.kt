@@ -168,10 +168,18 @@ class DockView @JvmOverloads constructor(
             textRight(canvas, lsText, 380f, cy0 + 20f, 12f, lsColor)
         }
         val conclusion = snapshot?.conclusion ?: "neutral"
+        // 中性态按最近一次触发方向显示持仓提示（用户 2026-12-21 15:55）：
+        // 看多后、下次看空前 → 持股待涨（红）；看空后、下次看多前 → 持币观望（绿）。
+        // lastSignal 与顶部触发时间、红/绿格严格同源；无触发或占位态仍为中性灰。
+        val lastSide = snapshot?.lastSignal?.side
         val (word, wcolor) = when (conclusion) {
             "bullish" -> "看多" to C_BULL
             "bearish" -> "看空" to C_BEAR
-            else -> "中性" to C_MUTED
+            else -> when (lastSide) {
+                "bullish" -> "持股待涨" to C_BULL
+                "bearish" -> "持币观望" to C_BEAR
+                else -> "中性" to C_MUTED
+            }
         }
         // 与桌面端一致：结论词整框居中，大字旁不再放置票数/阈值说明。
         drawCentered(canvas, word, 8f, cy0 + 28f, 472f, cy0 + 68f, 30f, wcolor, bold = true)
