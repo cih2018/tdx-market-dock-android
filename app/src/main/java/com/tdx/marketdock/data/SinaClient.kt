@@ -62,7 +62,7 @@ object SinaClient {
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext emptyMap()
                 val bytes = resp.body?.bytes() ?: return@withContext emptyMap()
-                val txt = String(bytes, Charsets.GBK)
+                val txt = String(bytes, java.nio.charset.Charset.forName("GBK"))
                 val out = mutableMapOf<String, LiveQuote>()
                 val re = Regex("""hq_str_([a-z]{2}\d{6})="([^"]*)"""")
                 for (m in re.findAll(txt)) {

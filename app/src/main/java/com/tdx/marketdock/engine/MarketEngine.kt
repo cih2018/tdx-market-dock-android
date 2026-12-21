@@ -54,7 +54,7 @@ class MarketEngine(private val store: StateStore) {
         val threshold = min(INDICES.size, max(1, MIN_VOTES))
 
         // 实时行情只供显示层；取数失败静默降级，不影响 15m 信号判定
-        val liveQuotes = SinaClient.fetchRealtime(INDICES.keys.toList())
+        val liveQuotes = SinaClient.fetchRealtime(INDICES.map { it.first })
 
         // 1) 逐指数取数 + 全历史 compute（不截断）
         data class Series(val res: TdxFormula.ComputeResult, val raw: List<Bar>)
