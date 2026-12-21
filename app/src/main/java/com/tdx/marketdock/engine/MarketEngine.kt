@@ -270,8 +270,12 @@ class MarketEngine(private val store: StateStore) {
     /**
      * 逐根历史 bar 标注"客观共振触发方向"signal（bullish/bearish/null）。
      * 与桌面 market_collector._annotate_history_signals / NAS 同名函数口径一致：
-     * 逐 bar 位置 j 统计四指数买(purple)/卖(no_yellow)票数，买优先，买>=threshold
-     * 看多、否则卖>=threshold 看空。signal 是 bar 历史属性，随窗口滚动保持颜色。
+     * 买(purple)>=threshold 看多；否则卖票>=threshold 看空。signal 是 bar 历史属性，
+     * 随窗口滚动保持颜色，与轮询/确认/提示去重解耦。
+     *
+     * 【看空口径=边沿事件】"黄柱消失=看空"是触发那一刻，触发后回归无信号空白。
+     * 卖票用 sellRaw（黄柱刚消失边沿），而非 noYellow（无黄柱持续状态，会把大段
+     * 空白期染绿）。与当前 bar 共振判定/防抖的 sell 口径解耦。
      */
     private fun annotateHistorySignals(
         series: Map<String, TdxFormula.ComputeResult>,
@@ -291,7 +295,7 @@ class MarketEngine(private val store: StateStore) {
                 val i = start + j
                 if (i < 0 || i >= res.time.size) continue
                 if (TdxFormula.b(res.purple, i)) buy += 1
-                if (TdxFormula.b(res.noYellow, i)) sell += 1
+                if (TdxFormula.b(res.sellRaw, i)) sell += 1
             }
             val sig = when {
                 buy >= threshold -> "bullish"
