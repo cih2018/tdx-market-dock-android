@@ -11,9 +11,11 @@ import com.tdx.marketdock.model.WatchItem
 import kotlin.math.min
 
 /**
- * 自选股窗口 —— 每只自选股一行，指标与 DockView 四指数行完全同构：
- *   名称 + 16 格色块（紫优先 / 触发红绿）+ 实时价与涨跌幅（A 股涨红跌绿）。
- * 设计坐标 480 宽，高度按行数自适应（表头 28 + 每行 34 + 底 8）。
+ * 自选股窗口 —— 每只自选股两行（v21）：
+ *   上行：股票名称 + 6 位代码（左），实时价与涨跌幅（右，A 股涨红跌绿）；
+ *   下行：16 格色块（紫优先 / 触发红绿），与 DockView 四指数同一套口径。
+ * 名称/代码与色块分两行，避免一列塞不下导致字号被压缩；字号与四指数行一致
+ * （名称 15f、价格 14f）。设计坐标 480 宽，高度按行数自适应。
  */
 class WatchlistView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null,
@@ -22,10 +24,11 @@ class WatchlistView @JvmOverloads constructor(
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var items: List<WatchItem> = emptyList()
     private var statusText = ""
+    private var measuredCount = -1
 
     private val DW = 480f
     private val HEAD = 28f
-    private val ROW_H = 34f
+    private val ROW_H = 48f   // v21 两行：名称+代码 / 16 格色块
     private val BOTTOM = 8f
 
     private val C_PANEL = Color.parseColor("#1C2028")
@@ -41,6 +44,12 @@ class WatchlistView @JvmOverloads constructor(
     fun update(list: List<WatchItem>, status: String = "") {
         items = list
         statusText = status
+        // 行数变化会改变 designHeight，必须重新 measure；否则 onDraw 用旧高度算 scale，
+        // 3 只股票被压进 1 行的高度，字号看起来比四指数行小很多。
+        if (measuredCount != list.size) {
+            measuredCount = list.size
+            requestLayout()
+        }
         invalidate()
     }
 
@@ -63,49 +72,35 @@ class WatchlistView @JvmOverloads constructor(
 
         fill(canvas, 0f, 0f, DW, designHeight(), C_PANEL)
         text(canvas, "自选股", 10f, 20f, 15f, C_FG, bold = true)
-        textRight(canvas, "${items.size} 只 · ${statusText}", 470f, 20f, 12f, C_MUTED)
+        textRight(canvas, "${items.size} 只 · ${statusText}", 470f, 20f, 13f, C_MUTED)
 
         if (items.isEmpty()) {
-            text(canvas, "暂无自选股，点下方「+ 添加」加入", 10f, HEAD + 22f, 13f, C_MUTED)
+            text(canvas, "暂无自选股，点下方「+ 添加」加入", 10f, HEAD + 24f, 14f, C_MUTED)
             canvas.restore()
             return
         }
 
-        // 与 DockView 指数行同一三段分区常量（避免色块与价格重叠）
+        // v21 两行布局：上行名称+代码 / 实时价，下行 16 格色块。
+        // 字号与 DockView 四指数行一致（名称 15f、价格 14f），不再压缩到 13/14f。
         val blockW = 10f
         val blockGap = 1f
-        val blockX0 = 91f
+        val blockX0 = 10f
+        val blockYOffset = 27f
         val blockH = 10f
         for (i in items.indices) {
             val item = items[i]
             val y0 = HEAD + i * ROW_H
-            // 名称：优先实时行情中文名，代码兜底
+            val topY = y0 + 19f
+            // 上行左：股票名称（实时行情中文名，代码兜底）+ 6 位代码
             val name = if (item.name.isNotBlank() && item.name != item.code) item.name else item.code
-            text(canvas, name, 10f, y0 + 24f, 14f, C_FG)
-
-            // 16 格色块带
-            val history = item.history
-            val n = history.size.coerceAtMost(16)
-            for (k in 0 until 16) {
-                val bx = blockX0 + k * (blockW + blockGap)
-                val by = y0 + 10f
-                val cell = if (k < 16 - n || n == 0) null
-                           else history[k - (16 - n)]
-                val color = when (cell?.signal) {
-                    "bullish" -> C_BULL
-                    "bearish" -> C_BEAR
-                    else -> when {
-                        cell?.purple == true -> C_PURPLE
-                        cell?.yellow == true -> C_YELLOW
-                        else -> C_BORDER
-                    }
-                }
-                fill(canvas, bx, by, bx + blockW, by + blockH, color)
+            text(canvas, name, 10f, topY, 15f, C_FG)
+            if (name != item.code) {
+                val codeLabel = item.code.removePrefix("sh").removePrefix("sz").removePrefix("bj")
+                text(canvas, codeLabel, 10f + measure(name, 15f) + 8f, topY, 13f, C_MUTED)
             }
-
-            // 实时价与涨跌幅（复用指数行口径：涨红跌绿平白）
+            // 上行右：实时价与涨跌幅（复用指数行口径：涨红跌绿平白）
             if (item.error != null) {
-                textRight(canvas, "取数失败", 470f, y0 + 24f, 13f, C_MUTED)
+                textRight(canvas, "取数失败", 470f, topY, 14f, C_MUTED)
             } else {
                 val dispClose = item.liveClose ?: item.close
                 val dispPrev = item.livePrevClose ?: item.prevClose
@@ -122,7 +117,26 @@ class WatchlistView @JvmOverloads constructor(
                     else String.format("%+.2f%%", v)
                 } else ""
                 val priceText = if (pct.isNotEmpty()) "$close $pct" else close
-                textRight(canvas, priceText, 470f, y0 + 24f, 13f, closeColor)
+                textRight(canvas, priceText, 470f, topY, 14f, closeColor)
+            }
+            // 下行：16 格色块，整行铺开，不与名称/价格争同一列
+            val history = item.history
+            val n = history.size.coerceAtMost(16)
+            for (k in 0 until 16) {
+                val bx = blockX0 + k * (blockW + blockGap)
+                val by = y0 + blockYOffset
+                val cell = if (k < 16 - n || n == 0) null
+                           else history[k - (16 - n)]
+                val color = when (cell?.signal) {
+                    "bullish" -> C_BULL
+                    "bearish" -> C_BEAR
+                    else -> when {
+                        cell?.purple == true -> C_PURPLE
+                        cell?.yellow == true -> C_YELLOW
+                        else -> C_BORDER
+                    }
+                }
+                fill(canvas, bx, by, bx + blockW, by + blockH, color)
             }
             fill(canvas, 8f, y0 + ROW_H - 2f, 472f, y0 + ROW_H - 1f, C_BORDER)
         }
@@ -153,5 +167,12 @@ class WatchlistView @JvmOverloads constructor(
         paint.isFakeBoldText = false
         paint.textAlign = Paint.Align.RIGHT
         c.drawText(s, x, y, paint)
+    }
+
+    /** 以给定字号测量文本宽度，用于把代码紧跟在名称后而不重叠。 */
+    private fun measure(s: String, size: Float): Float {
+        paint.textSize = size
+        paint.isFakeBoldText = false
+        return paint.measureText(s)
     }
 }

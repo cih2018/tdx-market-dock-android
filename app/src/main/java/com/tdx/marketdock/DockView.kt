@@ -158,14 +158,14 @@ class DockView @JvmOverloads constructor(
             else C_BORDER)
 
         text(canvas, "整体结论", 16f, cy0 + 20f, 13f, C_MUTED)
-        // 最近一次触发时间（顶部行中段，右对齐到 380，与左侧"整体结论"和最右 mode 均不重叠）：
-        // 看多红/看空绿，取 bar 的 HH:MM；无触发不显示。与桌面端同源字段。
+        // 最近一次触发时间：移到结论框右上角（右对齐 465，与左侧"整体结论"不再争同一行中段）。
+        // v21 剔除原 purple/state/15m 英文口径行，时间独占右上角；看多红/看空绿，取 bar 的 HH:MM。
         val lastSig = snapshot?.lastSignal
         if (lastSig != null) {
             val hm = if (lastSig.bar.length >= 16) lastSig.bar.substring(11, 16) else lastSig.bar
             val lsText = (if (lastSig.side == "bullish") "看多 " else "看空 ") + hm
             val lsColor = if (lastSig.side == "bullish") C_BULL else C_BEAR
-            textRight(canvas, lsText, 380f, cy0 + 20f, 12f, lsColor)
+            textRight(canvas, lsText, 465f, cy0 + 20f, 13f, lsColor)
         }
         val conclusion = snapshot?.conclusion ?: "neutral"
         // 中性态按最近一次触发方向显示持仓提示（用户 2026-12-21 15:55）：
@@ -193,8 +193,7 @@ class DockView @JvmOverloads constructor(
             if (it == "bullish") "已确认看多" else if (it == "bearish") "已确认看空" else ""
         } ?: ""
         textRight(canvas, active, 465f, cy0 + 76f, 12f, C_MUTED)
-        val mode = "${snapshot?.signalMode ?: "purple"}/${snapshot?.bearMode ?: "state"}/15m"
-        textRight(canvas, mode, 465f, cy0 + 20f, 12f, C_MUTED)
+        // v21：原 mode 英文行（purple/state/15m）与触发时间重叠，已剔除；口径仍由快照字段承载，不再绘制。
 
         // 图二两行（底部合规文案 + 票数结论行）已按用户要求剔除，
         // 原位置改为下方的自选股窗口；合规声明保留在页面最底部提示文字中。
