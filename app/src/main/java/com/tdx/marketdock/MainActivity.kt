@@ -79,12 +79,13 @@ class MainActivity : AppCompatActivity(), CoroutineScope by MainScope() {
         btnToggle.text = if (store.monitorEnabled) "停止监测" else "启动监测"
     }
 
-    // 前台自动刷新：App 在前台时每 60 秒拉取一轮并渲染面板。
-    // 后台监测（MarketService）独立负责通知栏与声音预警，二者互不依赖。
+    // 前台自动刷新：只读后台服务落盘的最新快照并渲染面板，绝不调用 collectOnce。
+    // 关键：前台与后台不能各自推进状态机——否则谁先跑到方向反转就会消费掉 lastAlerted，
+    // 后台服务随后因 active==lastAlerted 判定为"已提示过"，导致通知栏与声音完全不触发。
+    // 预警的唯一采集者是 MarketService（后台常驻服务），前台只负责显示。
     private suspend fun refreshOnceSuspend() {
-        tvInfo.text = "正在拉取四指数 15m K 线…"
-        val result = withContext(Dispatchers.IO) { engine.collectOnce() }
-        render(result)
+        val snap = withContext(Dispatchers.IO) { engine.peekSnapshot() }
+        render(CollectResult(snap, null, if (snap == null) "等待监测服务写入数据" else null))
     }
 
     // 先取消旧循环再启动，避免 onStart 重复调用时叠加多个刷新协程。
@@ -93,7 +94,7 @@ class MainActivity : AppCompatActivity(), CoroutineScope by MainScope() {
         refreshJob = launch {
             while (isActive) {
                 refreshOnceSuspend()
-                delay(60_000L)
+                delay(15_000L)
             }
         }
     }

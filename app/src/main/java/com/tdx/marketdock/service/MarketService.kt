@@ -19,8 +19,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * 前台常驻轮询服务：周期性采集 + 预警。
- * 与桌面采集器 MARKET_POLL_SEC=60 对齐；切后台不被杀（前台通知常驻）。
+ * 前台常驻轮询服务：周期性采集 + 预警（本 App 唯一的采集者）。
+ * 与桌面/飞牛版 MARKET_POLL_SEC=15 对齐，切后台不被杀（前台通知常驻）。
+ * 前台 MainActivity 只读本服务落盘的快照，绝不另行 collectOnce，避免抢消费预警事件。
  */
 class MarketService : Service() {
     private lateinit var store: StateStore
@@ -28,7 +29,7 @@ class MarketService : Service() {
     private lateinit var notifier: AlertNotifier
     private val scope = CoroutineScope(Dispatchers.IO + Job())
     private var pollJob: Job? = null
-    private val POLL_SEC = 60L
+    private val POLL_SEC = 15L
 
     companion object {
         const val ACTION_STOP = "com.tdx.marketdock.STOP"

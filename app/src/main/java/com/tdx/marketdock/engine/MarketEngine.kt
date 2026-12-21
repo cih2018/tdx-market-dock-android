@@ -48,6 +48,13 @@ class MarketEngine(private val store: StateStore) {
         val error: String? = null,
     )
 
+    /**
+     * 只读最新快照（供前台面板渲染，不推进状态机、不消费 lastAlerted）。
+     * 关键：前台与后台必须只有一个采集者，否则先跑的那个会把预警事件吃掉，
+     * 导致后台服务看不到方向反转、不弹通知不响铃。
+     */
+    fun peekSnapshot(): Snapshot? = store.load().lastSnapshot
+
     suspend fun collectOnce(period: Int = 15): CollectResult {
         val state = store.load()
         var lastBar = state.lastBar
