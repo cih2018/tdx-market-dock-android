@@ -270,7 +270,10 @@ class MarketEngine(private val store: StateStore) {
     /**
      * 逐根历史 bar 标注"客观共振触发方向"signal（bullish/bearish/null）。
      * 与桌面 market_collector._annotate_history_signals / NAS 同名函数口径一致：
-     * 买(purple)>=threshold 看多；否则卖票>=threshold 看空。signal 是 bar 历史属性，
+     * 看多=共振全票上升沿（用户 2026-12-21 口径）：本根买(purple)票>=threshold 且
+     * 前一根买票<threshold 才 bullish(红)；前一根已达标（持续全紫）本根不标红、
+     * signal 为 null，渲染自然落到紫色；窗口起点 j==0 视为触发（兼容旧行为）。
+     * 否则卖票>=threshold 看空。signal 是 bar 历史属性，
      * 随窗口滚动保持颜色，与轮询/确认/提示去重解耦。
      *
      * 【看空口径=边沿事件】"黄柱消失=看空"是触发那一刻，触发后回归无信号空白。
@@ -286,19 +289,33 @@ class MarketEngine(private val store: StateStore) {
     ) {
         val m = histories.values.map { it.size }.minOrNull() ?: 0
         if (m <= 0) return
+        // 预扫每根 bar 的四指数买票数，用于"共振全票上升沿"判定
+        val buyVotes = IntArray(m)
         for (j in 0 until m) {
-            var buy = 0
+            var b = 0
+            for ((code, _name) in INDICES) {
+                val res = series[code] ?: continue
+                val start = max(0, (commonIdxByCode[code] ?: 0) - n + 1)
+                val i = start + j
+                if (i in res.time.indices && TdxFormula.b(res.purple, i)) b += 1
+            }
+            buyVotes[j] = b
+        }
+        for (j in 0 until m) {
+            val buy = buyVotes[j]
             var sell = 0
             for ((code, _name) in INDICES) {
                 val res = series[code] ?: continue
                 val start = max(0, (commonIdxByCode[code] ?: 0) - n + 1)
                 val i = start + j
                 if (i < 0 || i >= res.time.size) continue
-                if (TdxFormula.b(res.purple, i)) buy += 1
                 if (TdxFormula.b(res.sellRaw, i)) sell += 1
             }
+            // 看多=共振全票上升沿：本根达阈值且前一根未达才标红；
+            // 持续全紫(前一根已达标)不重复标红，维持紫色（用户 2026-12-21 口径）
+            val buyEdge = buy >= threshold && (j == 0 || buyVotes[j - 1] < threshold)
             val sig = when {
-                buy >= threshold -> "bullish"
+                buyEdge -> "bullish"
                 sell >= threshold -> "bearish"
                 else -> null
             }
