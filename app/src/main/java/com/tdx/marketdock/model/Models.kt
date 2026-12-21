@@ -39,6 +39,12 @@ data class BlockCell(
     val signal: String? = null,
 )
 
+/** 最近一次触发（方向 + bar 时间）：与红/绿格严格同步，供提示框顶部行显示 */
+data class LastSignal(
+    val side: String,   // bullish / bearish
+    val bar: String,    // "YYYY-MM-DD HH:MM:SS"
+)
+
 /** 票数 */
 data class Votes(
     val buy: Int,
@@ -56,6 +62,7 @@ data class Snapshot(
     val bearMode: String = "state",
     val conclusion: String = "neutral",   // bullish / bearish / neutral
     val active: String? = null,           // 防抖后已确认段方向
+    val lastSignal: LastSignal? = null,   // 最近一次触发（方向+bar时间），旧快照缺字段时为 null
     val votes: Votes = Votes(0, 0, 4, 4),
     val indices: List<IndexState> = emptyList(),
     val ts: Long = 0L,
@@ -81,6 +88,7 @@ data class CollectState(
     val missStreak: Int = 0,
     val pending: PendingSignal? = null,
     val lastSnapshot: Snapshot? = null,
+    val lastSignal: LastSignal? = null,  // 最近一次触发（触发格滚出窗口后仍保留）
     val failStreak: Int = 0,
 )
 

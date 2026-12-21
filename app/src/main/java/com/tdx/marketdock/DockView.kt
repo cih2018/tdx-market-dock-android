@@ -158,6 +158,15 @@ class DockView @JvmOverloads constructor(
             else C_BORDER)
 
         text(canvas, "整体结论", 16f, cy0 + 20f, 13f, C_MUTED)
+        // 最近一次触发时间（顶部行中段，右对齐到 380，与左侧"整体结论"和最右 mode 均不重叠）：
+        // 看多红/看空绿，取 bar 的 HH:MM；无触发不显示。与桌面端同源字段。
+        val lastSig = snapshot?.lastSignal
+        if (lastSig != null) {
+            val hm = if (lastSig.bar.length >= 16) lastSig.bar.substring(11, 16) else lastSig.bar
+            val lsText = (if (lastSig.side == "bullish") "看多 " else "看空 ") + hm
+            val lsColor = if (lastSig.side == "bullish") C_BULL else C_BEAR
+            textRight(canvas, lsText, 380f, cy0 + 20f, 12f, lsColor)
+        }
         val conclusion = snapshot?.conclusion ?: "neutral"
         val (word, wcolor) = when (conclusion) {
             "bullish" -> "看多" to C_BULL

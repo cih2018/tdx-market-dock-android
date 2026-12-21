@@ -109,7 +109,10 @@ class MarketEngine(private val store: StateStore) {
         }
 
         // 逐根历史 bar 标注客观共振触发方向（写进 cell.signal，随窗口滚动锁定颜色）
-        annotateHistorySignals(series.mapValues { it.value.res }, commonIdxByCode, threshold, histories)
+        val winTrigger = annotateHistorySignals(series.mapValues { it.value.res }, commonIdxByCode, threshold, histories)
+        // 最近一次触发：本轮窗口有触发就更新（与红/绿格严格同步），否则沿用持久化值，
+        // 触发格滚出 16 格窗口后仍能显示"最近一次触发"的时间。
+        val lastSignal = winTrigger ?: state.lastSignal
 
         val buyVotes = perIndex.values.count { it.second }
         val sellVotes = perIndex.values.count { it.third }
@@ -152,7 +155,7 @@ class MarketEngine(private val store: StateStore) {
                 val snap = buildSnapshot(
                     commonBar, rawStates, buyVotes, sellVotes, threshold, active,
                     histories, confirmed, pending, period,
-                    keepTs = state.lastSnapshot?.ts,
+                    keepTs = state.lastSnapshot?.ts, lastSignal = lastSignal,
                 )
                 // active 反转确认 → 触发预警（只有方向真的变了才提示）
                 if (active != null && active != store.lastAlerted) {
@@ -160,14 +163,14 @@ class MarketEngine(private val store: StateStore) {
                     store.lastAlerted = active
                 }
                 store.save(state.copy(active = active, signal = active, pending = pending,
-                    missStreak = missStreak, lastSnapshot = snap))
+                    missStreak = missStreak, lastSnapshot = snap, lastSignal = lastSignal))
                 return CollectResult(snap, newAlert)
             }
             // 无确认事件：回写上次一致数据（保留旧 ts），不触发预警
-            val snap = state.lastSnapshot ?: buildSnapshot(
+            val snap = (state.lastSnapshot ?: buildSnapshot(
                 commonBar, rawStates, buyVotes, sellVotes, threshold, active,
-                histories, true, pending, period, keepTs = null,
-            )
+                histories, true, pending, period, keepTs = null, lastSignal = lastSignal,
+            )).let { if (it.lastSignal == null && lastSignal != null) it.copy(lastSignal = lastSignal) else it }
             return CollectResult(snap, null)
         }
 
@@ -201,7 +204,7 @@ class MarketEngine(private val store: StateStore) {
         confirmed = !CONFIRM_OPEN || curSignal == null || curSignal == active
         val snap = buildSnapshot(
             commonBar, rawStates, buyVotes, sellVotes, threshold, active,
-            histories, confirmed, pending, period, keepTs = null,
+            histories, confirmed, pending, period, keepTs = null, lastSignal = lastSignal,
         )
         // 只有确认通过且 active 反转才预警（首帧基线不推送）
         if (!firstRun && active != null && active != store.lastAlerted) {
@@ -211,7 +214,7 @@ class MarketEngine(private val store: StateStore) {
         store.save(state.copy(
             lastBar = commonBar, active = active, signal = active,
             pending = pending, missStreak = missStreak, lastSnapshot = snap,
-            failStreak = 0,
+            lastSignal = lastSignal, failStreak = 0,
         ))
         return CollectResult(snap, newAlert)
     }
@@ -293,9 +296,9 @@ class MarketEngine(private val store: StateStore) {
         threshold: Int,
         histories: MutableMap<String, MutableList<BlockCell>>,
         n: Int = HISTORY_BARS,
-    ) {
+    ): LastSignal? {
         val m = histories.values.map { it.size }.minOrNull() ?: 0
-        if (m <= 0) return
+        if (m <= 0) return null
         // 预扫每根 bar 的四指数买票数/卖票数，用于"共振全票上升沿"判定
         val buyVotes = IntArray(m)
         val sellVotes = IntArray(m)
@@ -315,6 +318,10 @@ class MarketEngine(private val store: StateStore) {
         }
         // 方向交替门控：同方向只首次触发染色，直到相反方向触发才重新允许。
         var lastMarkedDirection: String? = null
+        // 最近一次触发（与红/绿格严格同步）：记录最后一次门控放行的方向与其 bar 时间。
+        var lastTrigger: LastSignal? = null
+        val refTimes = series[INDICES[0].first]?.time ?: emptyList()
+        val refStart = maxOf(0, (commonIdxByCode[INDICES[0].first] ?: 0) - n + 1)
         for (j in 0 until m) {
             val buy = buyVotes[j]
             val sell = sellVotes[j]
@@ -327,12 +334,17 @@ class MarketEngine(private val store: StateStore) {
                 sellEdge && lastMarkedDirection != "bearish" -> "bearish"
                 else -> null
             }
-            if (sig != null) lastMarkedDirection = sig
+            if (sig != null) {
+                lastMarkedDirection = sig
+                val ti = refStart + j
+                if (ti in refTimes.indices) lastTrigger = LastSignal(sig, refTimes[ti])
+            }
             for ((code, _name) in INDICES) {
                 val hist = histories[code] ?: continue
                 if (j < hist.size) hist[j] = hist[j].copy(signal = sig)
             }
         }
+        return lastTrigger
     }
 
     private fun buildSnapshot(
@@ -347,6 +359,7 @@ class MarketEngine(private val store: StateStore) {
         pending: PendingSignal?,
         period: Int,
         keepTs: Long?,
+        lastSignal: LastSignal? = null,
     ): Snapshot {
         val conclusion = when {
             buyVotes >= threshold -> "bullish"
@@ -375,6 +388,7 @@ class MarketEngine(private val store: StateStore) {
             period = period,
             conclusion = conclusion,
             active = active,
+            lastSignal = lastSignal,
             votes = Votes(buyVotes, sellVotes, INDICES.size, threshold),
             indices = indices,
             ts = keepTs ?: System.currentTimeMillis(),
