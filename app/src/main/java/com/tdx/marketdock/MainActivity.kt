@@ -99,13 +99,13 @@ class MainActivity : AppCompatActivity(), CoroutineScope by MainScope() {
     // 自选股增删：只改持久化列表，下一次刷新循环自动重新取数渲染。
     private fun showAddWatchDialog() {
         val input = android.widget.EditText(this).apply {
-            hint = "股票代码，如 600519 或 sh600519"
+            hint = "代码，如 600519 / 510300 / 113050"
             inputType = android.text.InputType.TYPE_CLASS_TEXT
             setSingleLine(true)
         }
         AlertDialog.Builder(this)
-            .setTitle("添加自选股")
-            .setMessage("输入沪深股票代码，指标与四指数一致（15m 紫/黄柱 + 16 格）")
+            .setTitle("添加自选标的")
+            .setMessage("支持股票 / ETF / 可转债，6 位数字或 sh510300 这种格式；最多 3 个，指标与四指数一致（15m 紫/黄柱 + 16 格）")
             .setView(input)
             .setPositiveButton("添加") { _, _ ->
                 val (ok, msg) = watchStore.add(input.text?.toString() ?: "")

@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
+import com.tdx.marketdock.engine.WatchlistStore
 import com.tdx.marketdock.model.WatchItem
 import kotlin.math.min
 
@@ -15,7 +16,7 @@ import kotlin.math.min
  *   上行：股票名称 + 6 位代码（左），实时价与涨跌幅（右，A 股涨红跌绿）；
  *   下行：16 格色块（紫优先 / 触发红绿），与 DockView 四指数同一套口径。
  * 名称/代码与色块分两行，避免一列塞不下导致字号被压缩；字号与四指数行一致
- * （名称 15f、价格 14f）。设计坐标 480 宽，高度按行数自适应。
+ * （名称 15f、价格 14f）。设计坐标 480 宽，高度固定 3 行（v25，与最多 3 个标的一致）。
  */
 class WatchlistView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null,
@@ -45,8 +46,7 @@ class WatchlistView @JvmOverloads constructor(
     fun update(list: List<WatchItem>, status: String = "") {
         items = list
         statusText = status
-        // 行数变化会改变 designHeight，必须重新 measure；否则 onDraw 用旧高度算 scale，
-        // 3 只股票被压进 1 行的高度，字号看起来比四指数行小很多。
+        // v25：高度已固定不再随行数变化；保留首次 requestLayout 确保按固定高度测量一次。
         if (measuredCount != list.size) {
             measuredCount = list.size
             requestLayout()
@@ -54,7 +54,8 @@ class WatchlistView @JvmOverloads constructor(
         invalidate()
     }
 
-    private fun designHeight(): Float = HEAD + maxOf(1, items.size) * ROW_H + BOTTOM
+    /** v25：窗口高度固定为 3 行（与 WatchlistStore.MAX_ITEMS 一致），不随标的数量伸缩。 */
+    private fun designHeight(): Float = HEAD + WatchlistStore.MAX_ITEMS * ROW_H + BOTTOM
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
