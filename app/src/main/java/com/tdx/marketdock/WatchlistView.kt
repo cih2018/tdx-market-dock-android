@@ -31,6 +31,7 @@ class WatchlistView @JvmOverloads constructor(
     private val ROW_H = 48f   // v21 两行：名称+代码 / 16 格色块
     private val BOTTOM = 8f
 
+    private val C_BG = Color.parseColor("#12151B")
     private val C_PANEL = Color.parseColor("#1C2028")
     private val C_FG = Color.parseColor("#ECEFF4")
     private val C_MUTED = Color.parseColor("#A0A8B5")
@@ -70,9 +71,13 @@ class WatchlistView @JvmOverloads constructor(
         canvas.save()
         canvas.scale(scale, scale)
 
-        // v22 面板左右边界与 DockView 结论框对齐：结论框 x=8..472，本面板不再铺满 0..480。
+        // v23：先用深色底铺满整块 View，盖住 XML background 在 0..8 / 472..480 两条边
+        // 露出的面板色（否则视觉上面板铺满 0..480，比结论框宽，边框还会变成"内嵌线条"）。
+        // 与 DockView.onDraw 的处理完全一致。
+        fill(canvas, 0f, 0f, DW, designHeight(), C_BG)
+        // 面板左右边界与 DockView 结论框对齐：同为 x=8..472。
+        // v23 去掉面板外框与左侧强调条：用户反馈"左右和下面有线条"，只保留与结论框同宽的纯色面板。
         fill(canvas, 8f, 0f, 472f, designHeight(), C_PANEL)
-        border(canvas, 8f, 0f, 472f, designHeight(), C_BORDER)
         text(canvas, "自选股", 16f, 20f, 15f, C_FG, bold = true)
         textRight(canvas, "${items.size} 只 · ${statusText}", 465f, 20f, 13f, C_MUTED)
 
@@ -142,8 +147,7 @@ class WatchlistView @JvmOverloads constructor(
             }
             fill(canvas, 8f, y0 + ROW_H - 2f, 472f, y0 + ROW_H - 1f, C_BORDER)
         }
-        // 左侧强调条：贴齐面板左边界（8f），与状态条同一视觉语言
-        fill(canvas, 8f, 0f, 11f, designHeight(), C_ACCENT)
+        // v23：左侧强调条已剔除（用户反馈自选股左侧有线条），与结论框保持一致的干净边界。
         canvas.restore()
     }
 
