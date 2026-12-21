@@ -76,10 +76,13 @@ class WatchlistView @JvmOverloads constructor(
         // 露出的面板色（否则视觉上面板铺满 0..480，比结论框宽，边框还会变成"内嵌线条"）。
         // 与 DockView.onDraw 的处理完全一致。
         fill(canvas, 0f, 0f, DW, designHeight(), C_BG)
-        // 面板左右边界与 DockView 结论框对齐：同为 x=8..472。
-        // v23 去掉面板外框与左侧强调条：用户反馈"左右和下面有线条"，只保留与结论框同宽的纯色面板。
-        fill(canvas, 8f, 0f, 472f, designHeight(), C_PANEL)
-        text(canvas, "自选股", 16f, 20f, 15f, C_FG, bold = true)
+        // v28：面板底色改为 C_BG(#12151B 纯黑)，与四指数面板底色一致——
+        // 原先 8..472 用 C_PANEL(#1C2028 灰蓝) 铺满，看起来像"磨玻璃发白"。
+        // 现在整块同为纯黑，无外框/无强调条，只留行间分隔线（行内分隔，非面板外框）。
+        // 左右边界仍与 DockView 结论框对齐（x=8..472），宽度口径不变。
+        fill(canvas, 8f, 0f, 472f, designHeight(), C_BG)
+        // v28：标题字号 15f→18f，明显大于股票名称 15f，突出面板标题层级。
+        text(canvas, "自选股", 16f, 20f, 18f, C_FG, bold = true)
         textRight(canvas, "${items.size} 只 · ${statusText}", 465f, 20f, 13f, C_MUTED)
 
         if (items.isEmpty()) {
