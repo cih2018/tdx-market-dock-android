@@ -9,6 +9,9 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import com.tdx.marketdock.MainActivity
 import com.tdx.marketdock.R
@@ -22,6 +25,8 @@ import kotlin.math.sin
  * 通知栏 + 声音预警 —— 与桌面 alert_sound.py 同口径：
  * 看多上行双音(880→1174.66Hz)，看空下行双音(440→293.66Hz)，连响3次，幅度0.65，Hann包络。
  * 用 AudioTrack 直接播程序化 PCM，不依赖 assets 音频文件（与桌面零依赖思路一致）。
+ * v26：声音改走媒体音量（USAGE_MEDIA）；预警时同步主动强震动（约2.46s 波形），
+ * 通知渠道震动也用同一强波形，解决"震动太弱"的反馈。
  */
 class AlertNotifier(private val context: Context) {
     private val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -36,10 +41,41 @@ class AlertNotifier(private val context: Context) {
         private const val AMPLITUDE = 0.65
         private const val REPEAT = 3
         private const val GAP_MS = 180
+        // v26：主动强震动波形（ms）——等0 → 震600 → 停180 → 震600 → 停180 → 震900，约2.46s。
+        // 比通知渠道的短默认震动更持久明显，与声音同步触发。
+        private val VIBRATE_PATTERN = longArrayOf(0, 600, 180, 600, 180, 900)
     }
 
     init {
         createChannels()
+    }
+
+    /** 取系统震动器：API 31+ 走 VibratorManager，低版本走 Vibrator（兼容 minSdk 24）。 */
+    private fun systemVibrator(): Vibrator? = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            vm?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    /** v26：主动强震动，与声音同步；无震动硬件时静默降级。 */
+    private fun vibrateStrong() {
+        val v = systemVibrator() ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                v.vibrate(VibrationEffect.createWaveform(VIBRATE_PATTERN, -1))
+            } else {
+                @Suppress("DEPRECATION")
+                v.vibrate(VIBRATE_PATTERN, -1)
+            }
+        } catch (_: Exception) {
+            // 无震动硬件/被系统拒绝时静默降级，不影响预警通知与声音
+        }
     }
 
     private fun createChannels() {
@@ -50,6 +86,10 @@ class AlertNotifier(private val context: Context) {
             ).apply {
                 description = "四指数共振方向反转时提示（看多红/看空绿）"
                 enableVibration(true)
+                // v26：通知渠道震动也用强波形；API 26+ 生效，配合主动震动更明显。
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrationPattern = VIBRATE_PATTERN
+                }
             }
             val status = NotificationChannel(
                 CHANNEL_STATUS, "监测状态",
@@ -99,7 +139,9 @@ class AlertNotifier(private val context: Context) {
             .setContentIntent(pi)
             .build()
         nm.notify(NOTIFY_ID_ALERT, n)
+        // v26：声音（媒体音量）+ 主动强震动同步触发
         playSound(kind)
+        vibrateStrong()
     }
 
     /** 程序化生成双音 PCM 并播放（后台线程，避免阻塞 UI） */
@@ -156,8 +198,10 @@ class AlertNotifier(private val context: Context) {
         val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    // v26：改走媒体音量（原为闹钟音轨，走闹钟音量）。
+                    // 用户提示"手机静音/勿扰或闹钟音量为0时只弹通知不响"，媒体音量更可控。
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
             )
             .setAudioFormat(
