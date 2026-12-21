@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- v26：预警主动强震动需要震动权限 -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- v27：息屏加固——电池优化白名单引导（忽略电池优化） -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:allowBackup="true"
@@ -44,5 +46,10 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- v27：AlarmManager 兜底心跳接收器（对抗深度 Doze 冻结），仅本 App 内部可见 -->
+        <receiver
+            android:name=".service.AlarmReceiver"
+            android:exported="false" />
     </application>
 </manifest>

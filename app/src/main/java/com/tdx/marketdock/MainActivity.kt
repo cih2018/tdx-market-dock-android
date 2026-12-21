@@ -1,9 +1,14 @@
 package com.tdx.marketdock
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.widget.Button
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -59,6 +64,7 @@ class MainActivity : AppCompatActivity(), CoroutineScope by MainScope() {
         btnDelWatch = findViewById(R.id.btnDelWatch)
 
         requestNotificationsIfNeeded()
+        requestBatteryOptimizationIfNeeded()
         updateButtonLabel()
 
         btnToggle.setOnClickListener {
@@ -76,6 +82,38 @@ class MainActivity : AppCompatActivity(), CoroutineScope by MainScope() {
                     this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
             }
         }
+    }
+
+    /**
+     * v27 方案3：电池优化白名单引导。
+     * 未加入白名单时，深度 Doze 会冻结前台服务协程，导致息屏预警延迟/漏报；
+     * 引导用户忽略电池优化，配合 WakeLock + AlarmManager 心跳实现可靠息屏提醒。
+     * 只在首次（或尚未加白）时弹一次；用户拒绝后下次进入仍可再提示，不强迫。
+     */
+    private fun requestBatteryOptimizationIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+        if (pm.isIgnoringBatteryOptimizations(packageName)) return
+        AlertDialog.Builder(this)
+            .setTitle("息屏预警需要后台权限")
+            .setMessage("为确保锁屏/息屏后仍能收到声音与震动预警，请把本 App 加入电池优化白名单（不影响正常使用，仅让预警更可靠）。若不加入，深度省电时预警可能延迟。")
+            .setPositiveButton("去设置") { _, _ ->
+                try {
+                    val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                    startActivity(i)
+                } catch (_: Exception) {
+                    // 部分 ROM 不支持直接请求，降级到电池优化设置列表让用户手动加白
+                    try {
+                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    } catch (_: Exception) {
+                        Toast.makeText(this, "请在系统设置中手动关闭本 App 的电池优化", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .setNegativeButton("暂不", null)
+            .show()
     }
 
     private fun startMonitor() {
