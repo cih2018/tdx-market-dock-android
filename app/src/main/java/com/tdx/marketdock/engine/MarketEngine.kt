@@ -15,7 +15,7 @@ import kotlin.math.min
  * 3. 防抖按 bar 计（miss_streak），不按轮询轮次计
  * 4. 开盘价二次确认：信号挂起 pending，下一根 open 验证 4/4 才确认 active
  * 5. 首帧建基线不推送；方向反转才预警
- * 6. 12 格 history 按共同 bar 对齐，紫优先显示
+ * 6. 16 格 history 按共同 bar 对齐，紫优先显示
  */
 class MarketEngine(private val store: StateStore) {
 
@@ -28,7 +28,7 @@ class MarketEngine(private val store: StateStore) {
         )
         const val MIN_VOTES = 4
         const val RELEASE_BARS = 2
-        const val HISTORY_BARS = 12
+        const val HISTORY_BARS = 16
         const val MIN_BARS = 120
         const val CONFIRM_MAX_ROUNDS = 10
         const val CONFIRM_OPEN = true   // 与桌面 MARKET_CONFIRM_OPEN=1 默认一致
@@ -82,7 +82,7 @@ class MarketEngine(private val store: StateStore) {
             ?: return CollectResult(null, null, "无法确定共同 bar")
         val latestSet = series.values.map { it.res.time.last() }.toSet()
 
-        // 3) 逐指数按共同 bar 索引，取状态与 12 格历史
+        // 3) 逐指数按共同 bar 索引，取状态与 16 格历史
         val perIndex = mutableMapOf<String, Triple<String, Boolean, Boolean>>() // code -> (bar, buy, sell)
         val rawStates = mutableMapOf<String, Quartet>() // purple, yellow, noYellow, close
         val histories = mutableMapOf<String, MutableList<BlockCell>>()

@@ -13,7 +13,7 @@ import kotlin.math.min
 
 /**
  * 自绘面板 —— 与桌面 market_dock.py 画布同构（480×350 设计坐标 → 等比缩放）。
- * 四指数 + 12 格色块带（紫优先）+ 结论票数区 + 合规文案。
+ * 四指数 + 16 格色块带（紫优先）+ 结论票数区 + 合规文案。
  * 深色主题 token 与桌面 theme.json dark 一致。
  */
 class DockView @JvmOverloads constructor(
@@ -90,17 +90,18 @@ class DockView @JvmOverloads constructor(
         // 四指数区
         val y0Base = 56f
         val rowH = 34f
-        val blockW = 12f
+        val blockW = 14f
         val blockGap = 2f
         val blockX0 = 130f
         val blockH = 14f
+        // 16 格铺满 x≈384，收盘价从 x=404 起留白；方块近方形更好辨认
         for (i in 0 until 4) {
             val y0 = y0Base + i * rowH
             val item = snapshot?.indices?.getOrNull(i)
             // 名称
             val name = item?.name ?: MarketEngine.INDICES[i].second
             text(canvas, name, 10f, y0 + 24f, 15f, C_FG)
-            // 12 格色块带
+            // 16 格色块带
             val history = item?.history ?: emptyList()
             val n = history.size.coerceAtMost(MarketEngine.HISTORY_BARS)
             for (k in 0 until MarketEngine.HISTORY_BARS) {
@@ -109,7 +110,7 @@ class DockView @JvmOverloads constructor(
                 val cell = if (k < MarketEngine.HISTORY_BARS - n || n == 0) null
                            else history[k - (MarketEngine.HISTORY_BARS - n)]
                 // 触发信号色优先：该 bar 曾触发共振看多→红、看空→绿；
-                // signal 绑定在 bar 上，随 12 格滚动保持触发时颜色，其他格维持原紫/黄/空。
+                // signal 绑定在 bar 上，随 16 格滚动保持触发时颜色，其他格维持原紫/黄/空。
                 val color = when (cell?.signal) {
                     "bullish" -> C_BULL
                     "bearish" -> C_BEAR
@@ -122,11 +123,7 @@ class DockView @JvmOverloads constructor(
                 fill(canvas, bx, by, bx + blockW, by + blockH, color)
                 border(canvas, bx, by, bx + blockW, by + blockH, C_BORDER)
             }
-            // 信号标签：紫优先；无信号时不画文字（色块带全灰已表达该状态）
-            if (item?.purple == true || item?.yellow == true) {
-                val label = if (item.purple == true) "紫" else "黄"
-                text(canvas, label, 312f, y0 + 24f, 14f, C_FG, bold = true)
-            }
+            // 用户要求：色块即信息载体，去掉"紫/黄"等状态汉字；腾出的空间并入 16 格色块带。
             // 实时价优先：开盘后点数/涨跌幅取当前价；信号/色块/结论仍取已完成 bar
             val dispClose = item?.liveClose ?: item?.close
             val dispPrev = item?.livePrevClose ?: item?.prevClose

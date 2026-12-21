@@ -26,7 +26,7 @@ data class IndexState(
     val prevClose: Double? = null,              // 上一交易日收盘价（昨收，点数着色用）
     val liveClose: Double? = null,              // 实时行情当前价（仅显示点数/涨跌幅）
     val livePrevClose: Double? = null,          // 实时行情昨收（仅显示涨跌幅着色）
-    val history: List<BlockCell> = emptyList(),  // 12 格，最早 -> 最新
+    val history: List<BlockCell> = emptyList(),  // 16 格，最早 -> 最新
 )
 
 /** 色块历史一格 */
@@ -34,7 +34,7 @@ data class BlockCell(
     val purple: Boolean,
     val yellow: Boolean,
     // 该 bar 四指数客观共振触发方向：bullish(看多红)/bearish(看空绿)/null(未触发)。
-    // 是 bar 的历史属性，随 12 格窗口滚动保持颜色，不随轮询/确认状态变化。
+    // 是 bar 的历史属性，随 16 格窗口滚动保持颜色，不随轮询/确认状态变化。
     // 默认 null 保证旧快照（无此字段）Gson 反序列化兼容。
     val signal: String? = null,
 )
