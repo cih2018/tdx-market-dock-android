@@ -87,14 +87,14 @@ class DockView @JvmOverloads constructor(
         fill(canvas, 14f, 35f, 22f, 43f, C_ACCENT)
         text(canvas, statusText, 28f, 47f, 14f, C_FG)
 
-        // 四指数区
+        // 四指数区：与桌面 market_dock.py 同一套三段分区，避免色块与实时价重叠。
+        // 名称 x=10..91；16 格 x=91..270（格子末端 270）；点数/涨幅右对齐到 470。
         val y0Base = 56f
         val rowH = 34f
-        val blockW = 14f
-        val blockGap = 2f
-        val blockX0 = 130f
-        val blockH = 14f
-        // 16 格铺满 x≈384，收盘价从 x=404 起留白；方块近方形更好辨认
+        val blockW = 10f
+        val blockGap = 1f
+        val blockX0 = 91f
+        val blockH = 10f
         for (i in 0 until 4) {
             val y0 = y0Base + i * rowH
             val item = snapshot?.indices?.getOrNull(i)
@@ -142,21 +142,17 @@ class DockView @JvmOverloads constructor(
                 if (kotlin.math.abs(v) < 0.005) "0.00%"
                 else String.format("%+.2f%%", v)
             } else ""
-            // 数值与涨幅拆开右对齐画：涨幅贴右缘 470，数值退到 404，留出约 20px 间距
-            if (pct.isNotEmpty()) {
-                textRight(canvas, pct, 470f, y0 + 24f, 14f, closeColor)
-                textRight(canvas, close, 404f, y0 + 24f, 14f, closeColor)
-            } else {
-                textRight(canvas, close, 470f, y0 + 24f, 14f, closeColor)
-            }
+            // 数值与涨幅统一右对齐到 470：点数在前、涨幅在后，整段避开色块带末端。
+            val priceText = if (pct.isNotEmpty()) "$close $pct" else close
+            textRight(canvas, priceText, 470f, y0 + 24f, 14f, closeColor)
             // 分隔线
             fill(canvas, 8f, y0 + rowH - 2f, 472f, y0 + rowH - 1f, C_BORDER)
         }
 
         // 结论与票数区
         val cy0 = y0Base + 4 * rowH + 4f
-        fill(canvas, 8f, cy0, 472f, cy0 + 78f, C_PANEL)
-        border(canvas, 8f, cy0, 472f, cy0 + 78f,
+        fill(canvas, 8f, cy0, 472f, cy0 + 88f, C_PANEL)
+        border(canvas, 8f, cy0, 472f, cy0 + 88f,
             if (flashOn && flashKind == "bullish") C_BULL
             else if (flashOn && flashKind == "bearish") C_BEAR
             else C_BORDER)
@@ -168,17 +164,20 @@ class DockView @JvmOverloads constructor(
             "bearish" -> "看空" to C_BEAR
             else -> "中性" to C_MUTED
         }
-        text(canvas, word, 16f, cy0 + 52f, 30f, wcolor, bold = true)
+        // 与桌面端一致：结论词整框居中，大字旁不再放置票数/阈值说明。
+        drawCentered(canvas, word, 8f, cy0 + 28f, 472f, cy0 + 68f, 30f, wcolor, bold = true)
 
         val votes = snapshot?.votes
         if (votes != null) {
-            textRight(canvas, "买 ${votes.buy}/${votes.total}", 300f, cy0 + 34f, 15f, C_BULL)
-            textRight(canvas, "卖 ${votes.sell}/${votes.total}", 300f, cy0 + 56f, 15f, C_BEAR)
+            text(canvas, "买 ${votes.buy}/${votes.total} · 卖 ${votes.sell}/${votes.total}",
+                16f, cy0 + 76f, 13f, C_FG)
         }
         val active = snapshot?.active?.let {
             if (it == "bullish") "已确认看多" else if (it == "bearish") "已确认看空" else ""
         } ?: ""
-        textRight(canvas, active, 465f, cy0 + 56f, 12f, C_MUTED)
+        textRight(canvas, active, 465f, cy0 + 76f, 12f, C_MUTED)
+        val mode = "${snapshot?.signalMode ?: "purple"}/${snapshot?.bearMode ?: "state"}/15m"
+        textRight(canvas, mode, 465f, cy0 + 20f, 12f, C_MUTED)
 
         // 合规文案
         text(canvas, "仅为技术信号提示，不构成投资建议 · 行情可能延迟", 10f, DH - 8f, 12f, C_MUTED)
@@ -215,5 +214,21 @@ class DockView @JvmOverloads constructor(
         paint.isFakeBoldText = false
         paint.textAlign = Paint.Align.RIGHT
         c.drawText(s, x, y, paint)
+    }
+
+    /** 在给定矩形内水平、垂直居中绘制文本（基线按 FontMetrics 校正）。 */
+    private fun drawCentered(
+        c: Canvas, s: String, l: Float, t: Float, r: Float, b: Float,
+        size: Float, color: Int, bold: Boolean = false,
+    ) {
+        paint.style = Paint.Style.FILL
+        paint.color = color
+        paint.textSize = size
+        paint.isFakeBoldText = bold
+        paint.textAlign = Paint.Align.CENTER
+        val fm = paint.fontMetrics
+        val cx = (l + r) / 2f
+        val cy = (t + b) / 2f - (fm.ascent + fm.descent) / 2f
+        c.drawText(s, cx, cy, paint)
     }
 }
