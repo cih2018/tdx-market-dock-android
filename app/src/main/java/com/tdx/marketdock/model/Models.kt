@@ -33,6 +33,10 @@ data class IndexState(
 data class BlockCell(
     val purple: Boolean,
     val yellow: Boolean,
+    // 该 bar 四指数客观共振触发方向：bullish(看多红)/bearish(看空绿)/null(未触发)。
+    // 是 bar 的历史属性，随 12 格窗口滚动保持颜色，不随轮询/确认状态变化。
+    // 默认 null 保证旧快照（无此字段）Gson 反序列化兼容。
+    val signal: String? = null,
 )
 
 /** 票数 */

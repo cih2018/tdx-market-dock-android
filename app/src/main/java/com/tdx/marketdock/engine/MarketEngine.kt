@@ -85,12 +85,14 @@ class MarketEngine(private val store: StateStore) {
         // 3) 逐指数按共同 bar 索引，取状态与 12 格历史
         val perIndex = mutableMapOf<String, Triple<String, Boolean, Boolean>>() // code -> (bar, buy, sell)
         val rawStates = mutableMapOf<String, Quartet>() // purple, yellow, noYellow, close
-        val histories = mutableMapOf<String, List<BlockCell>>()
+        val histories = mutableMapOf<String, MutableList<BlockCell>>()
+        val commonIdxByCode = mutableMapOf<String, Int>()  // code -> 共同 bar 下标（signal 标注用）
 
         for ((code, name) in INDICES) {
             val s = series[code]!!
             val idx = indexAtOrBefore(s.res.time, commonBar)
                 ?: return CollectResult(null, null, "$name($code) 无法对齐共同 bar")
+            commonIdxByCode[code] = idx
             val buy = TdxFormula.b(s.res.purple, idx)   // buy_key=purple
             val sell = TdxFormula.b(s.res.noYellow, idx) // sell_key=no_yellow (state 口径)
             perIndex[code] = Triple(s.res.time[idx], buy, sell)
@@ -103,8 +105,11 @@ class MarketEngine(private val store: StateStore) {
                 liveQuotes[code]?.close,
                 liveQuotes[code]?.prevClose,
             )
-            histories[code] = colorHistory(s.res, idx)
+            histories[code] = colorHistory(s.res, idx).toMutableList()
         }
+
+        // 逐根历史 bar 标注客观共振触发方向（写进 cell.signal，随窗口滚动锁定颜色）
+        annotateHistorySignals(series.mapValues { it.value.res }, commonIdxByCode, threshold, histories)
 
         val buyVotes = perIndex.values.count { it.second }
         val sellVotes = perIndex.values.count { it.third }
@@ -262,6 +267,44 @@ class MarketEngine(private val store: StateStore) {
         }
     }
 
+    /**
+     * 逐根历史 bar 标注"客观共振触发方向"signal（bullish/bearish/null）。
+     * 与桌面 market_collector._annotate_history_signals / NAS 同名函数口径一致：
+     * 逐 bar 位置 j 统计四指数买(purple)/卖(no_yellow)票数，买优先，买>=threshold
+     * 看多、否则卖>=threshold 看空。signal 是 bar 历史属性，随窗口滚动保持颜色。
+     */
+    private fun annotateHistorySignals(
+        series: Map<String, TdxFormula.ComputeResult>,
+        commonIdxByCode: Map<String, Int>,
+        threshold: Int,
+        histories: MutableMap<String, MutableList<BlockCell>>,
+        n: Int = HISTORY_BARS,
+    ) {
+        val m = histories.values.map { it.size }.minOrNull() ?: 0
+        if (m <= 0) return
+        for (j in 0 until m) {
+            var buy = 0
+            var sell = 0
+            for ((code, _name) in INDICES) {
+                val res = series[code] ?: continue
+                val start = max(0, (commonIdxByCode[code] ?: 0) - n + 1)
+                val i = start + j
+                if (i < 0 || i >= res.time.size) continue
+                if (TdxFormula.b(res.purple, i)) buy += 1
+                if (TdxFormula.b(res.noYellow, i)) sell += 1
+            }
+            val sig = when {
+                buy >= threshold -> "bullish"
+                sell >= threshold -> "bearish"
+                else -> null
+            }
+            for ((code, _name) in INDICES) {
+                val hist = histories[code] ?: continue
+                if (j < hist.size) hist[j] = hist[j].copy(signal = sig)
+            }
+        }
+    }
+
     private fun buildSnapshot(
         barTime: String,
         rawStates: Map<String, Quartet>,
@@ -284,8 +327,9 @@ class MarketEngine(private val store: StateStore) {
             val q = rawStates[code] ?: Quartet(false, false, true, Double.NaN, null)
             var hist = (histories[code] ?: emptyList()).takeLast(HISTORY_BARS).toMutableList()
             if (hist.isEmpty()) hist.add(BlockCell(q.purple, q.yellow))
-            // 防御性对齐：末格必须等于顶层状态
-            hist[hist.size - 1] = BlockCell(q.purple, q.yellow)
+            // 防御性对齐：末格的 purple/yellow 必须等于顶层状态；signal 是 bar 客观属性，保留
+            val last = hist[hist.size - 1]
+            hist[hist.size - 1] = BlockCell(q.purple, q.yellow, last.signal)
             IndexState(
                 code = code, name = name,
                 purple = q.purple, yellow = q.yellow, noYellow = q.noYellow,

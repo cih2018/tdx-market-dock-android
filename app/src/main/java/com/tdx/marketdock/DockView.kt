@@ -108,10 +108,16 @@ class DockView @JvmOverloads constructor(
                 val by = y0 + 10f
                 val cell = if (k < MarketEngine.HISTORY_BARS - n || n == 0) null
                            else history[k - (MarketEngine.HISTORY_BARS - n)]
-                val color = when {
-                    cell?.purple == true -> C_PURPLE   // 紫优先：紫黄共存只画紫
-                    cell?.yellow == true -> C_YELLOW
-                    else -> C_PANEL
+                // 触发信号色优先：该 bar 曾触发共振看多→红、看空→绿；
+                // signal 绑定在 bar 上，随 12 格滚动保持触发时颜色，其他格维持原紫/黄/空。
+                val color = when (cell?.signal) {
+                    "bullish" -> C_BULL
+                    "bearish" -> C_BEAR
+                    else -> when {
+                        cell?.purple == true -> C_PURPLE   // 紫优先：紫黄共存只画紫
+                        cell?.yellow == true -> C_YELLOW
+                        else -> C_PANEL
+                    }
                 }
                 fill(canvas, bx, by, bx + blockW, by + blockH, color)
                 border(canvas, bx, by, bx + blockW, by + blockH, C_BORDER)
