@@ -36,6 +36,8 @@ class AlertNotifier(private val context: Context) {
         const val CHANNEL_STATUS = "tdx-status"
         const val NOTIFY_ID_ALERT = 1001
         const val NOTIFY_ID_STATUS = 1000
+        // 测试预警用独立 ID，避免测试通知覆盖真实预警通知（1001）
+        const val NOTIFY_ID_TEST = 1002
 
         private const val SAMPLE_RATE = 22050
         private const val AMPLITUDE = 0.65
@@ -48,6 +50,20 @@ class AlertNotifier(private val context: Context) {
 
     init {
         createChannels()
+    }
+
+    /**
+     * v33：通知栏点击回主窗口的 Intent（常驻/预警/测试三处统一）。
+     * 显式加 NEW_TASK 从 Service 上下文中拉起任务，CLEAR_TOP|SINGLE_TOP 保证复用栈顶唯一
+     * MainActivity 并清掉其上页面，避免 vivo 等 ROM 上点击通知只亮通知栏、窗口不回前台。
+     * v33 新增 RESET_TASK_IF_NEEDED：国产 ROM 上把后台任务栈整体带回前台，修复"通知常驻但看不到窗口"。
+     * launchMode=singleTop 与 CLEAR_TOP|SINGLE_TOP 组合下会走 onNewIntent，不新建实例。
+     */
+    private fun mainActivityIntent(): Intent = Intent(context, MainActivity::class.java).apply {
+        addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or
+                 Intent.FLAG_ACTIVITY_NEW_TASK or
+                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                 Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
 
     /** 取系统震动器：API 31+ 走 VibratorManager，低版本走 Vibrator（兼容 minSdk 24）。 */
@@ -103,7 +119,7 @@ class AlertNotifier(private val context: Context) {
     /** 常驻状态通知（前台服务用） */
     fun buildStatusNotification(text: String): android.app.Notification {
         val pi = PendingIntent.getActivity(
-            context, 0, Intent(context, MainActivity::class.java),
+            context, 0, mainActivityIntent(),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(context, CHANNEL_STATUS)
@@ -124,7 +140,7 @@ class AlertNotifier(private val context: Context) {
     fun notifyAlert(kind: String, barTime: String, votes: String) {
         val isBull = kind == "bullish"
         val pi = PendingIntent.getActivity(
-            context, 1, Intent(context, MainActivity::class.java),
+            context, 1, mainActivityIntent(),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val n = NotificationCompat.Builder(context, CHANNEL_ALERT)
@@ -141,6 +157,33 @@ class AlertNotifier(private val context: Context) {
         nm.notify(NOTIFY_ID_ALERT, n)
         // v26：声音（媒体音量）+ 主动强震动同步触发
         playSound(kind)
+        vibrateStrong()
+    }
+
+    /**
+     * 测试预警：发出与真实预警完全相同的声音（媒体音量）+ 强震动，并发一条测试通知。
+     * 复用 notifyAlert 同款 playSound("bullish") + vibrateStrong()，两者同源，非"假测试"。
+     * 测试通知用独立 ID 1002，不覆盖真实预警通知 1001。
+     */
+    fun testAlert() {
+        val pi = PendingIntent.getActivity(
+            context, 2, mainActivityIntent(),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(context, CHANNEL_ALERT)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("大盘共振 · 预警测试")
+            .setContentText("这是测试：声音与震动与真实预警一致")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(
+                // compliance：风险提示文案不得删减
+                "这是测试：声音与震动与真实预警一致\n仅为技术信号提示，不构成投资建议"))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        nm.notify(NOTIFY_ID_TEST, n)
+        playSound("bullish")
         vibrateStrong()
     }
 

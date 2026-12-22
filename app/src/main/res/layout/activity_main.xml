@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#12151B"
@@ -16,7 +17,7 @@
             android:layout_height="wrap_content"
             android:text="大盘四指数共振预警（独立版）"
             android:textColor="#ECEFF4"
-            android:textSize="18sp"
+            android:textSize="24sp"
             android:textStyle="bold"
             android:gravity="center"
             android:paddingBottom="4dp" />
@@ -26,7 +27,7 @@
             android:layout_height="wrap_content"
             android:text="新浪公开 15m K 线 · 无需飞牛 NAS · 4/4 共振 + 开盘确认"
             android:textColor="#A0A8B5"
-            android:textSize="12sp"
+            android:textSize="13sp"
             android:gravity="center"
             android:paddingBottom="12dp" />
 
@@ -44,6 +45,7 @@
             android:background="#12151B"
             android:layout_marginTop="0dp" />
 
+        <!-- 精修版：一行三个等宽按钮；primary 紫色主按钮，另两个深灰次按钮（用 background 引 drawable，不用 backgroundTint） -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -56,40 +58,67 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:background="@drawable/bg_btn_secondary"
+                app:backgroundTint="@null"
                 android:text="+ 添加自选"
-                android:textSize="13sp" />
+                android:textColor="#ECEFF4"
+                android:textSize="15sp" />
 
             <Button
                 android:id="@+id/btnDelWatch"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:background="@drawable/bg_btn_secondary"
+                app:backgroundTint="@null"
                 android:text="- 删除自选"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center"
-            android:paddingTop="8dp">
+                android:textColor="#ECEFF4"
+                android:textSize="15sp" />
 
             <Button
                 android:id="@+id/btnToggle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:background="@drawable/bg_btn_primary"
+                app:backgroundTint="@null"
                 android:text="启动监测"
-                android:textSize="14sp" />
+                android:textColor="#12151B"
+                android:textStyle="bold"
+                android:textSize="15sp" />
         </LinearLayout>
 
+        <!-- 测试预警：全宽次按钮，复用真实预警同源的声音与震动 -->
+        <Button
+            android:id="@+id/btnTestAlert"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_btn_secondary"
+            app:backgroundTint="@null"
+            android:text="测试预警声音与震动"
+            android:textColor="#ECEFF4"
+            android:textSize="15sp"
+            android:layout_marginTop="8dp" />
+
+        <!-- v34：权限自检——排查 vivo 自启动/后台弹出界面等导致窗口退出的权限 -->
+        <Button
+            android:id="@+id/btnCheckPerms"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_btn_secondary"
+            app:backgroundTint="@null"
+            android:text="权限自检（排查窗口退出）"
+            android:textColor="#ECEFF4"
+            android:textSize="15sp"
+            android:layout_marginTop="8dp" />
+
+        <!-- compliance：合规提示，文案不得删减 -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="提示：首次使用请允许通知权限；国产 ROM 请将本应用设为「自启动 / 后台运行」，否则息屏后可能被系统冻结。仅为技术信号提示，不构成投资建议。"
             android:textColor="#6B7280"
-            android:textSize="11sp"
+            android:textSize="12sp"
             android:gravity="center"
             android:paddingTop="16dp" />
     </LinearLayout>

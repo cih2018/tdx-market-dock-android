@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
  *
  * v27 息屏加固（三方案）：
  *  1) Partial WakeLock：每轮采集/预警期间持唤醒锁，确保息屏/Doze 时 CPU 醒着、声音震动能落地；
- *  2) AlarmManager setExactAndAllowWhileIdle：每 15 分钟兜底心跳唤醒进程，对抗深度 Doze 冻结；
+ *  2) AlarmManager setAndAllowWhileIdle：每 15 分钟兜底心跳唤醒进程，对抗深度 Doze 冻结（无需精确闹钟权限）；
  *  3) 电池优化白名单引导：见 MainActivity（忽略电池优化后可免 Doze 冻结）。
  */
 class MarketService : Service() {
@@ -57,41 +57,64 @@ class MarketService : Service() {
         const val ACTION_TICK = "com.tdx.marketdock.TICK"   // v27：AlarmManager 兜底心跳/强制一轮
         fun start(context: Context) {
             val i = Intent(context, MarketService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(i)
-            } else {
-                context.startService(i)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(i)
+                } else {
+                    context.startService(i)
+                }
+            } catch (e: Exception) {
+                // 后台/部分 ROM 下启动前台服务受限（ForegroundServiceStartNotAllowedException / SecurityException）
+                // 降级为普通服务；仍失败则静默，绝不让异常冒泡导致调用方（Activity/Receiver）崩溃
+                android.util.Log.w("MarketService", "startForegroundService failed, fallback to startService: ${e.message}")
+                try {
+                    context.startService(i)
+                } catch (e2: Exception) {
+                    android.util.Log.w("MarketService", "startService failed: ${e2.message}")
+                }
             }
         }
         /** v27：向已运行的服务发送强制一轮采集（心跳用），服务未运行时退回普通启动。 */
         fun tick(context: Context) {
             val i = Intent(context, MarketService::class.java).setAction(ACTION_TICK)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(i)
-            } else {
-                context.startService(i)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(i)
+                } else {
+                    context.startService(i)
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("MarketService", "tick startForegroundService failed, fallback to startService: ${e.message}")
+                try {
+                    context.startService(i)
+                } catch (e2: Exception) {
+                    android.util.Log.w("MarketService", "tick startService failed: ${e2.message}")
+                }
             }
         }
         fun stop(context: Context) {
             context.stopService(Intent(context, MarketService::class.java))
         }
 
-        // v27：兜底心跳周期 15 分钟（Doze 维护窗口约 15 分钟，setExactAndAllowWhileIdle 可穿越）
+        // v27：兜底心跳周期 15 分钟（Doze 维护窗口约 15 分钟，setAndAllowWhileIdle 可穿越）
         private const val ALARM_INTERVAL_MS = 15L * 60L * 1000L
         private const val ALARM_REQ_CODE = 2001
 
         /** v27：排下一次兜底心跳（companion 公共，供 onCreate / onStartCommand / AlarmReceiver / BootReceiver 复用）。 */
         fun scheduleAlarm(context: Context) {
-            val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-            val pi = PendingIntent.getBroadcast(
-                context, ALARM_REQ_CODE, Intent(context, AlarmReceiver::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            val next = SystemClock.elapsedRealtime() + ALARM_INTERVAL_MS
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, next, pi)
-            } else {
-                am.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, next, pi)
+            try {
+                val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+                val pi = PendingIntent.getBroadcast(
+                    context, ALARM_REQ_CODE, Intent(context, AlarmReceiver::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                val next = SystemClock.elapsedRealtime() + ALARM_INTERVAL_MS
+                // setAndAllowWhileIdle：API 23+ 可用（minSdk 24 满足），无需 SCHEDULE_EXACT_ALARM 权限；
+                // 代替 setExactAndAllowWhileIdle，避免 Android 12+ 未声明权限时抛 SecurityException。
+                am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, next, pi)
+            } catch (e: Exception) {
+                // 闹钟不可用不影响主监测循环
+                android.util.Log.w("MarketService", "scheduleAlarm failed: ${e.message}")
             }
         }
     }
@@ -116,9 +139,19 @@ class MarketService : Service() {
             setReferenceCounted(false)
         }
         registerReceiver(stopReceiver, IntentFilter(ACTION_STOP))
-        startForeground(AlertNotifier.NOTIFY_ID_STATUS, notifier.buildStatusNotification("正在初始化…"))
-        // v27：服务一起来就排上兜底心跳
-        scheduleAlarm(this)
+        // 前台通知失败不能阻断采集链路（部分 ROM/后台场景 startForeground 受限）
+        try {
+            startForeground(AlertNotifier.NOTIFY_ID_STATUS, notifier.buildStatusNotification("正在初始化…"))
+        } catch (e: Exception) {
+            android.util.Log.w("MarketService", "startForeground failed: ${e.message}")
+        }
+        // v27：服务一起来就排上兜底心跳；闹钟失败也不影响主监测循环
+        try {
+            scheduleAlarm(this)
+        } catch (e: Exception) {
+            android.util.Log.w("MarketService", "scheduleAlarm failed: ${e.message}")
+        }
+        // 无条件启动采集循环：这是快照写入 SharedPreferences 的唯一入口，任何前置异常都不能跳过。
         startPolling()
     }
 
@@ -193,7 +226,7 @@ class MarketService : Service() {
 }
 
 /**
- * v27：兜底心跳接收器。即使进程被冻结，setExactAndAllowWhileIdle 也会唤醒它；
+ * v27：兜底心跳接收器。即使进程被冻结，setAndAllowWhileIdle 也会唤醒它；
  * 收到后重排下一次，并在用户监测开启时 tick 服务采集一轮。
  * 状态机沿用 v17 方向交替门控 + 去重，重复采集不会重复预警/染色。
  */

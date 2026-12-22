@@ -8,7 +8,11 @@ import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
 import com.tdx.marketdock.engine.MarketEngine
+import com.tdx.marketdock.model.LastSignal
 import com.tdx.marketdock.model.Snapshot
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.min
 
 /**
@@ -38,10 +42,32 @@ class DockView @JvmOverloads constructor(
     private val C_MUTED = Color.parseColor("#A0A8B5")
     private val C_PURPLE = Color.parseColor("#A874E0")
     private val C_YELLOW = Color.parseColor("#F2C14E")
-    private val C_BULL = Color.parseColor("#EF5350")
-    private val C_BEAR = Color.parseColor("#4CAF50")
+    private val C_BULL = Color.parseColor("#FF0000")
+    private val C_BEAR = Color.parseColor("#00FF00")
     private val C_BORDER = Color.parseColor("#343B47")
     private val C_ACCENT = Color.parseColor("#6E9BFF")
+
+    /** 与桌面 last_trigger_elapsed_text 同口径：最近触发累计时长（含收盘后/隔夜），按分钟刷新。 */
+    private fun lastTriggerElapsedText(lastSignal: LastSignal?): Pair<String?, String?> {
+        if (lastSignal == null || (lastSignal.side != "bullish" && lastSignal.side != "bearish")) {
+            return null to null
+        }
+        val trigger: Date? = try {
+            val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+            fmt.isLenient = false
+            val bar = lastSignal.bar
+            fmt.parse(bar.substring(0, minOf(19, bar.length)))
+        } catch (_: Exception) {
+            null
+        }
+        if (trigger == null) return null to null
+        val minutes = maxOf(0L, (System.currentTimeMillis() - trigger.time) / 60_000L)
+        val hours = minutes / 60L
+        val mins = minutes % 60L
+        val span = if (hours > 0) "${hours}小时${mins}分" else "${mins}分钟"
+        val dir = if (lastSignal.side == "bullish") "看多" else "看空"
+        return "距上次触发$dir $span" to lastSignal.side
+    }
 
     fun update(snap: Snapshot?, status: String, newAlert: String? = null) {
         snapshot = snap
@@ -79,29 +105,30 @@ class DockView @JvmOverloads constructor(
         fill(canvas, 0f, 0f, DW, DH, C_BG)
 
         // 标题栏
-        text(canvas, "大盘共振指示窗", 8f, 20f, 17f, C_FG, bold = true)
+        text(canvas, "大盘共振指示窗", 8f, 20f, 19f, C_FG, bold = true)
         val bar = snapshot?.barTime?.takeLast(8) ?: "--:--:--"
-        textRight(canvas, "15m · $bar", 465f, 20f, 13f, C_MUTED)
+        textRight(canvas, "15m · $bar", 465f, 20f, 14f, C_MUTED)
 
-        // 状态条
-        fill(canvas, 8f, 28f, 472f, 50f, C_PANEL)
-        fill(canvas, 14f, 35f, 22f, 43f, C_ACCENT)
-        text(canvas, statusText, 28f, 47f, 14f, C_FG)
+        // 状态条：去掉背景块与蓝色强调方块，改为单一蓝点 + 状态文字；区域高度不变，不影响 y0Base=56f
+        paint.style = Paint.Style.FILL
+        paint.color = C_ACCENT
+        canvas.drawCircle(16f, 43f, 3.5f, paint)
+        text(canvas, statusText, 26f, 47f, 15f, C_FG)
 
         // 四指数区：与桌面 market_dock.py 同一套三段分区，避免色块与实时价重叠。
         // 名称 x=10..91；16 格 x=91..270（格子末端 270）；点数/涨幅右对齐到 470。
         val y0Base = 56f
         val rowH = 34f
         val blockW = 10f
-        val blockGap = 1f
+        val blockGap = 2f
         val blockX0 = 91f
-        val blockH = 10f
+        val blockH = 12f
         for (i in 0 until 4) {
             val y0 = y0Base + i * rowH
             val item = snapshot?.indices?.getOrNull(i)
             // 名称
             val name = item?.name ?: MarketEngine.INDICES[i].second
-            text(canvas, name, 10f, y0 + 24f, 15f, C_FG)
+            text(canvas, name, 10f, y0 + 24f, 17f, C_FG)
             // 16 格色块带
             val history = item?.history ?: emptyList()
             val n = history.size.coerceAtMost(MarketEngine.HISTORY_BARS)
@@ -121,8 +148,10 @@ class DockView @JvmOverloads constructor(
                         else -> C_PANEL
                     }
                 }
-                fill(canvas, bx, by, bx + blockW, by + blockH, color)
-                border(canvas, bx, by, bx + blockW, by + blockH, C_BORDER)
+                // 精修版：色块不描边，靠 2f gap 分隔 + 2f 圆角；配色/信号口径不变
+                paint.style = Paint.Style.FILL
+                paint.color = color
+                canvas.drawRoundRect(RectF(bx, by, bx + blockW, by + blockH), 2f, 2f, paint)
             }
             // 用户要求：色块即信息载体，去掉"紫/黄"等状态汉字；腾出的空间并入 16 格色块带。
             // 实时价优先：开盘后点数/涨跌幅取当前价；信号/色块/结论仍取已完成 bar
@@ -146,7 +175,7 @@ class DockView @JvmOverloads constructor(
             // 数值与涨幅统一右对齐到 470：点数在前、涨幅在后，整段避开色块带末端。
             // v24：股价与涨幅之间留固定间距，避免两者挤在一起（与自选股行同一口径）。
             val priceText = if (pct.isNotEmpty()) "$close      $pct" else close
-            textRight(canvas, priceText, 470f, y0 + 24f, 14f, closeColor)
+            textRight(canvas, priceText, 470f, y0 + 24f, 16f, closeColor)
             // 分隔线
             fill(canvas, 8f, y0 + rowH - 2f, 472f, y0 + rowH - 1f, C_BORDER)
         }
@@ -159,24 +188,22 @@ class DockView @JvmOverloads constructor(
             else if (flashOn && flashKind == "bearish") C_BEAR
             else C_BORDER)
 
-        text(canvas, "整体结论", 16f, cy0 + 20f, 13f, C_MUTED)
-        // 最近一次触发时间：移到结论框右上角（右对齐 465，与左侧"整体结论"不再争同一行中段）。
-        // v21 剔除原 purple/state/15m 英文口径行，时间独占右上角；看多红/看空绿，取 bar 的 HH:MM。
-        val lastSig = snapshot?.lastSignal
-        if (lastSig != null) {
-            val hm = if (lastSig.bar.length >= 16) lastSig.bar.substring(11, 16) else lastSig.bar
-            val lsText = (if (lastSig.side == "bullish") "看多 " else "看空 ") + hm
-            val lsColor = if (lastSig.side == "bullish") C_BULL else C_BEAR
-            textRight(canvas, lsText, 465f, cy0 + 20f, 13f, lsColor)
-        }
+        text(canvas, "整体结论", 16f, cy0 + 20f, 14f, C_MUTED)
+        // v39：右上「看空 HH:MM」已清除；累计时长移至结论框底部行显示。
         val conclusion = snapshot?.conclusion ?: "neutral"
         // 中性态按最近一次触发方向显示持仓提示（用户 2026-12-21 15:55）：
         // 看多后、下次看空前 → 持股待涨（红）；看空后、下次看多前 → 持币观望（绿）。
         // lastSignal 与顶部触发时间、红/绿格严格同源；无触发或占位态仍为中性灰。
         val lastSide = snapshot?.lastSignal?.side
+        val lastBar = snapshot?.lastSignal?.bar
+        val curBar = snapshot?.barTime
+        // 2026-12-22 口径：同方向已预警且非触发当根 → 持续持仓建议态（持币观望/持股待涨），
+        // 不再重复显示「看空/看多」；仅触发当根显示预警词，与顶部时间/红绿格/声光门控同源。
+        val persistent = lastSide == conclusion && !lastBar.isNullOrEmpty()
+            && !curBar.isNullOrEmpty() && lastBar != curBar
         val (word, wcolor) = when (conclusion) {
-            "bullish" -> "看多" to C_BULL
-            "bearish" -> "看空" to C_BEAR
+            "bullish" -> if (persistent) "持股待涨" to C_BULL else "看多" to C_BULL
+            "bearish" -> if (persistent) "持币观望" to C_BEAR else "看空" to C_BEAR
             else -> when (lastSide) {
                 "bullish" -> "持股待涨" to C_BULL
                 "bearish" -> "持币观望" to C_BEAR
@@ -184,17 +211,15 @@ class DockView @JvmOverloads constructor(
             }
         }
         // 与桌面端一致：结论词整框居中，大字旁不再放置票数/阈值说明。
-        drawCentered(canvas, word, 8f, cy0 + 28f, 472f, cy0 + 68f, 30f, wcolor, bold = true)
+        drawCentered(canvas, word, 8f, cy0 + 26f, 472f, cy0 + 72f, 44f, wcolor, bold = true)
 
-        val votes = snapshot?.votes
-        if (votes != null) {
-            text(canvas, "买 ${votes.buy}/${votes.total} · 卖 ${votes.sell}/${votes.total}",
-                16f, cy0 + 76f, 13f, C_FG)
+        // v39：左下「买 X/4 · 卖 Y/4」与右下「已确认看多/看空」已清除；
+        // 底部行显示距上次触发的累计时长（含收盘后/隔夜，按分钟刷新，看多红字/看空绿字）。
+        val (elapsedText, elapsedSide) = lastTriggerElapsedText(snapshot?.lastSignal)
+        if (elapsedText != null) {
+            val elapsedColor = if (elapsedSide == "bullish") C_BULL else C_BEAR
+            textRight(canvas, elapsedText, 465f, cy0 + 76f, 14f, elapsedColor)
         }
-        val active = snapshot?.active?.let {
-            if (it == "bullish") "已确认看多" else if (it == "bearish") "已确认看空" else ""
-        } ?: ""
-        textRight(canvas, active, 465f, cy0 + 76f, 12f, C_MUTED)
         // v21：原 mode 英文行（purple/state/15m）与触发时间重叠，已剔除；口径仍由快照字段承载，不再绘制。
 
         // 图二两行（底部合规文案 + 票数结论行）已按用户要求剔除，

@@ -16,7 +16,7 @@ import kotlin.math.min
  *   上行：股票名称 + 6 位代码（左），实时价与涨跌幅（右，A 股涨红跌绿）；
  *   下行：16 格色块（紫优先 / 触发红绿），与 DockView 四指数同一套口径。
  * 名称/代码与色块分两行，避免一列塞不下导致字号被压缩；字号与四指数行一致
- * （名称 15f、价格 14f）。设计坐标 480 宽，高度固定 3 行（v25，与最多 3 个标的一致）。
+ * （名称 17f、价格 15f）。设计坐标 480 宽，高度固定 3 行（v25，与最多 3 个标的一致）。
  */
 class WatchlistView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null,
@@ -38,8 +38,8 @@ class WatchlistView @JvmOverloads constructor(
     private val C_MUTED = Color.parseColor("#A0A8B5")
     private val C_PURPLE = Color.parseColor("#A874E0")
     private val C_YELLOW = Color.parseColor("#F2C14E")
-    private val C_BULL = Color.parseColor("#EF5350")
-    private val C_BEAR = Color.parseColor("#4CAF50")
+    private val C_BULL = Color.parseColor("#FF0000")
+    private val C_BEAR = Color.parseColor("#00FF00")
     private val C_BORDER = Color.parseColor("#343B47")
     private val C_ACCENT = Color.parseColor("#6E9BFF")
 
@@ -81,37 +81,38 @@ class WatchlistView @JvmOverloads constructor(
         // 现在整块同为纯黑，无外框/无强调条，只留行间分隔线（行内分隔，非面板外框）。
         // 左右边界仍与 DockView 结论框对齐（x=8..472），宽度口径不变。
         fill(canvas, 8f, 0f, 472f, designHeight(), C_BG)
-        // v28：标题字号 15f→18f，明显大于股票名称 15f，突出面板标题层级。
-        text(canvas, "自选股", 16f, 20f, 18f, C_FG, bold = true)
-        textRight(canvas, "${items.size} 只 · ${statusText}", 465f, 20f, 13f, C_MUTED)
+        // v28：标题字号 15f→18f；精修版 18f→19f；字体放大 19f→22f，始终明显大于股票名称 17f，突出面板标题层级。
+        text(canvas, "自选股", 16f, 20f, 22f, C_FG, bold = true)
+        textRight(canvas, "${items.size} 只 · ${statusText}", 465f, 20f, 15f, C_MUTED)
 
         if (items.isEmpty()) {
-            text(canvas, "暂无自选股，点下方「+ 添加」加入", 16f, HEAD + 24f, 14f, C_MUTED)
+            text(canvas, "暂无自选股，点下方「+ 添加」加入", 16f, HEAD + 24f, 16f, C_MUTED)
             canvas.restore()
             return
         }
 
         // v21 两行布局：上行名称+代码 / 实时价，下行 16 格色块。
-        // 字号与 DockView 四指数行一致（名称 15f、价格 14f），不再压缩到 13/14f。
+        // 字号与 DockView 四指数行放大后口径一致（名称 17f、价格 15f），不再压缩。
         val blockW = 10f
-        val blockGap = 1f
+        val blockGap = 2f
         val blockX0 = 16f
         val blockYOffset = 27f
-        val blockH = 10f
+        val blockH = 11f
         for (i in items.indices) {
             val item = items[i]
             val y0 = HEAD + i * ROW_H
             val topY = y0 + 19f
             // 上行左：股票名称（实时行情中文名，代码兜底）+ 6 位代码
             val name = if (item.name.isNotBlank() && item.name != item.code) item.name else item.code
-            text(canvas, name, 16f, topY, 15f, C_FG)
+            text(canvas, name, 16f, topY, 17f, C_FG)
             if (name != item.code) {
                 val codeLabel = item.code.removePrefix("sh").removePrefix("sz").removePrefix("bj")
-                text(canvas, codeLabel, 16f + measure(name, 15f) + 8f, topY, 13f, C_MUTED)
+                // 测量字号跟随名称字号同步放大到 17f，保证代码紧跟名称不重叠
+                text(canvas, codeLabel, 16f + measure(name, 17f) + 8f, topY, 13f, C_MUTED)
             }
             // 上行右：实时价与涨跌幅（复用指数行口径：涨红跌绿平白）
             if (item.error != null) {
-                textRight(canvas, "取数失败", 465f, topY, 14f, C_MUTED)
+                textRight(canvas, "取数失败", 465f, topY, 16f, C_MUTED)
             } else {
                 val dispClose = item.liveClose ?: item.close
                 val dispPrev = item.livePrevClose ?: item.prevClose
@@ -129,7 +130,7 @@ class WatchlistView @JvmOverloads constructor(
                 } else ""
                 // v24：股价与涨幅之间留固定间距，避免两者挤在一起（原仅一个半角空格）。
                 val priceText = if (pct.isNotEmpty()) "$close      $pct" else close
-                textRight(canvas, priceText, 465f, topY, 14f, closeColor)
+                textRight(canvas, priceText, 465f, topY, 15f, closeColor)
             }
             // 下行：16 格色块，整行铺开，不与名称/价格争同一列
             val history = item.history
@@ -148,7 +149,10 @@ class WatchlistView @JvmOverloads constructor(
                         else -> C_BORDER
                     }
                 }
-                fill(canvas, bx, by, bx + blockW, by + blockH, color)
+                // 精修版：色块 2f 圆角，靠 gap 分隔；紫优先/触发红绿配色口径不变
+                paint.style = Paint.Style.FILL
+                paint.color = color
+                canvas.drawRoundRect(RectF(bx, by, bx + blockW, by + blockH), 2f, 2f, paint)
             }
             fill(canvas, 8f, y0 + ROW_H - 2f, 472f, y0 + ROW_H - 1f, C_BORDER)
         }
