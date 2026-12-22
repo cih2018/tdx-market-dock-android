@@ -40,6 +40,9 @@ class WatchlistView @JvmOverloads constructor(
     private val C_YELLOW = Color.parseColor("#F2C14E")
     private val C_BULL = Color.parseColor("#FF0000")
     private val C_BEAR = Color.parseColor("#00FF00")
+    // v41：文字沿用原默认红/绿，色块高亮（C_BULL/C_BEAR）保持通达信鲜色
+    private val C_BULL_TEXT = Color.parseColor("#EF5350")
+    private val C_BEAR_TEXT = Color.parseColor("#4CAF50")
     private val C_BORDER = Color.parseColor("#343B47")
     private val C_ACCENT = Color.parseColor("#6E9BFF")
 
@@ -119,8 +122,8 @@ class WatchlistView @JvmOverloads constructor(
                 val close = dispClose?.let { String.format("%.2f", it) } ?: "--"
                 val closeColor = when {
                     dispClose == null || dispPrev == null -> C_FG
-                    dispClose - dispPrev > 0.005 -> C_BULL
-                    dispClose - dispPrev < -0.005 -> C_BEAR
+                    dispClose - dispPrev > 0.005 -> C_BULL_TEXT
+                    dispClose - dispPrev < -0.005 -> C_BEAR_TEXT
                     else -> C_FG
                 }
                 val pct = if (dispClose != null && dispPrev != null && dispPrev != 0.0) {

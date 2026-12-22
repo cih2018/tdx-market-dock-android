@@ -44,6 +44,9 @@ class DockView @JvmOverloads constructor(
     private val C_YELLOW = Color.parseColor("#F2C14E")
     private val C_BULL = Color.parseColor("#FF0000")
     private val C_BEAR = Color.parseColor("#00FF00")
+    // v41：文字沿用原默认红/绿，色块高亮（C_BULL/C_BEAR）保持通达信鲜色
+    private val C_BULL_TEXT = Color.parseColor("#EF5350")
+    private val C_BEAR_TEXT = Color.parseColor("#4CAF50")
     private val C_BORDER = Color.parseColor("#343B47")
     private val C_ACCENT = Color.parseColor("#6E9BFF")
 
@@ -162,8 +165,8 @@ class DockView @JvmOverloads constructor(
             // A股惯例：涨红跌绿平白；昨收缺失或平盘用中性色
             val closeColor = when {
                 closeVal == null || dispPrev == null -> C_FG
-                closeVal - dispPrev > 0.005 -> C_BULL
-                closeVal - dispPrev < -0.005 -> C_BEAR
+                closeVal - dispPrev > 0.005 -> C_BULL_TEXT
+                closeVal - dispPrev < -0.005 -> C_BEAR_TEXT
                 else -> C_FG
             }
             // 涨幅百分比：与点数同色，拼在点数后（昨收缺失/为0则不显示）
@@ -202,11 +205,11 @@ class DockView @JvmOverloads constructor(
         val persistent = lastSide == conclusion && !lastBar.isNullOrEmpty()
             && !curBar.isNullOrEmpty() && lastBar != curBar
         val (word, wcolor) = when (conclusion) {
-            "bullish" -> if (persistent) "持股待涨" to C_BULL else "看多" to C_BULL
-            "bearish" -> if (persistent) "持币观望" to C_BEAR else "看空" to C_BEAR
+            "bullish" -> if (persistent) "持股待涨" to C_BULL_TEXT else "看多" to C_BULL_TEXT
+            "bearish" -> if (persistent) "持币观望" to C_BEAR_TEXT else "看空" to C_BEAR_TEXT
             else -> when (lastSide) {
-                "bullish" -> "持股待涨" to C_BULL
-                "bearish" -> "持币观望" to C_BEAR
+                "bullish" -> "持股待涨" to C_BULL_TEXT
+                "bearish" -> "持币观望" to C_BEAR_TEXT
                 else -> "中性" to C_MUTED
             }
         }
@@ -217,7 +220,7 @@ class DockView @JvmOverloads constructor(
         // 底部行显示距上次触发的累计时长（含收盘后/隔夜，按分钟刷新，看多红字/看空绿字）。
         val (elapsedText, elapsedSide) = lastTriggerElapsedText(snapshot?.lastSignal)
         if (elapsedText != null) {
-            val elapsedColor = if (elapsedSide == "bullish") C_BULL else C_BEAR
+            val elapsedColor = if (elapsedSide == "bullish") C_BULL_TEXT else C_BEAR_TEXT
             textRight(canvas, elapsedText, 465f, cy0 + 76f, 14f, elapsedColor)
         }
         // v21：原 mode 英文行（purple/state/15m）与触发时间重叠，已剔除；口径仍由快照字段承载，不再绘制。
